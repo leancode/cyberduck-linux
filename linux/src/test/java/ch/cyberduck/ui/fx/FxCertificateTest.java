@@ -16,6 +16,7 @@ package ch.cyberduck.ui.fx;
  */
 
 import ch.cyberduck.core.CertificateTrustCallback;
+import ch.cyberduck.core.DefaultCertificateStore;
 import ch.cyberduck.core.exception.ConnectionCanceledException;
 
 import org.junit.Test;
@@ -28,7 +29,6 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.fail;
 import static org.junit.Assert.assertTrue;
 
@@ -37,7 +37,7 @@ public class FxCertificateTest {
     @Test
     public void testTrustAccepted() throws Exception {
         final FakeDialogService dialogs = new FakeDialogService();
-        new FxCertificateTrustCallback(dialogs).prompt("example.net", Collections.singletonList(TestCertificates.selfSigned("example.net", 30)));
+        new FxCertificateTrustCallback(dialogs).prompt("example.net", null, Collections.singletonList(TestCertificates.selfSigned("example.net", 30)));
         assertTrue(dialogs.titles.get(0).contains("example.net"));
     }
 
@@ -45,17 +45,17 @@ public class FxCertificateTest {
     public void testTrustDenied() throws Exception {
         final FakeDialogService dialogs = new FakeDialogService();
         dialogs.confirmation = DialogService.Confirmation.NO;
-        new FxCertificateTrustCallback(dialogs).prompt("example.net", Collections.singletonList(TestCertificates.selfSigned("example.net", 30)));
+        new FxCertificateTrustCallback(dialogs).prompt("example.net", null, Collections.singletonList(TestCertificates.selfSigned("example.net", 30)));
     }
 
     @Test(expected = ConnectionCanceledException.class)
     public void testNoCertificate() throws Exception {
-        new FxCertificateTrustCallback(new FakeDialogService()).prompt("example.net", Collections.emptyList());
+        new FxCertificateTrustCallback(new FakeDialogService()).prompt("example.net", null, Collections.emptyList());
     }
 
     @Test
     public void testDescription() throws Exception {
-        final String text = FxCertificateTrustCallback.describe("example.net", TestCertificates.selfSigned("example.net", 30));
+        final String text = FxCertificateTrustCallback.describe("example.net", null, TestCertificates.selfSigned("example.net", 30));
         assertTrue(text.contains("CN=example.net"));
         assertTrue(text.contains("SHA-256 fingerprint: "));
         assertFalse(text.contains("expired"));
@@ -67,51 +67,71 @@ public class FxCertificateTest {
 
     @Test
     public void testDescriptionExpired() throws Exception {
-        assertTrue(FxCertificateTrustCallback.describe("example.net", TestCertificates.selfSigned("example.net", -2)).contains("expired"));
+        assertTrue(FxCertificateTrustCallback.describe("example.net", null, TestCertificates.selfSigned("example.net", -2)).contains("expired"));
+    }
+
+    @Test
+    public void testDescriptionWithMessageOfStore() throws Exception {
+        final String text = FxCertificateTrustCallback.describe("example.net", "The certificate for this server has expired. Connect anyway?",
+            TestCertificates.selfSigned("example.net", -2));
+        assertTrue(text.startsWith("The certificate for this server has expired. Connect anyway?\n\n"));
+        // Said once, by the store
+        assertEquals(text.indexOf("expired"), text.lastIndexOf("expired"));
+        assertFalse(text.contains("is not trusted by this computer"));
+        assertTrue(text.contains("CN=example.net"));
+        assertTrue(text.contains("SHA-256 fingerprint: "));
+    }
+
+    @Test
+    public void testStoreGivesItsReasonsToThePrompt() throws Exception {
+        // Self-signed, expired and for another host
+        final List<X509Certificate> chain = Collections.singletonList(TestCertificates.selfSigned("other.net", -2));
+        final FakeDialogService dialogs = new FakeDialogService();
+        assertTrue(new DefaultCertificateStore().verify(new FxCertificateTrustCallback(dialogs), "example.net", chain));
+        // One question with every reason
+        assertEquals(1, dialogs.titles.size());
+        final String text = dialogs.messages.get(0);
+        assertTrue(text, text.contains("has expired"));
+        assertTrue(text, text.contains("is invalid"));
+        assertTrue(text, text.contains("unknown certifying authority"));
+        assertTrue(text, text.contains("pretending to be example.net"));
+        assertTrue(text, text.contains("CN=other.net"));
     }
 
     @Test
     public void testStoreTrustsWhenUserContinues() throws Exception {
         final List<X509Certificate> chain = Collections.singletonList(TestCertificates.selfSigned("example.net", 30));
-        assertTrue(new FxCertificateStore().verify((hostname, certificates) -> {
+        assertTrue(new DefaultCertificateStore().verify((hostname, message, certificates) -> {
         }, "example.net", chain));
     }
 
     @Test
     public void testStoreDoesNotTrustWhenUserCancels() throws Exception {
         final List<X509Certificate> chain = Collections.singletonList(TestCertificates.selfSigned("example.net", 30));
-        final CertificateTrustCallback cancel = (hostname, certificates) -> {
+        final CertificateTrustCallback cancel = (hostname, message, certificates) -> {
             throw new ConnectionCanceledException();
         };
-        assertFalse(new FxCertificateStore().verify(cancel, "example.net", chain));
+        assertFalse(new DefaultCertificateStore().verify(cancel, "example.net", chain));
     }
 
     @Test
     public void testStoreDoesNotTrustEmptyChain() {
-        assertFalse(new FxCertificateStore().verify((hostname, certificates) -> {
+        assertFalse(new DefaultCertificateStore().verify((hostname, message, certificates) -> {
         }, "example.net", Collections.emptyList()));
-    }
-
-    @Test
-    public void testRuntimeTrustManagerHasRoots() {
-        final X509TrustManager runtime = FxCertificateStore.runtimeTrustManager();
-        assertNotNull(runtime);
-        // The trust store of the runtime, not an empty one
-        assertTrue(runtime.getAcceptedIssuers().length > 0);
     }
 
     @Test
     public void testStoreTrustsChainOfRuntimeWithoutAsking() throws Exception {
         final List<X509Certificate> chain = Collections.singletonList(TestCertificates.selfSigned("example.net", 30));
-        final CertificateTrustCallback noPrompt = (hostname, certificates) -> fail("Trusted certificate must not be asked about");
-        assertTrue(new FxCertificateStore(new AcceptingTrustManager()).verify(noPrompt, "example.net", chain));
+        final CertificateTrustCallback noPrompt = (hostname, message, certificates) -> fail("Trusted certificate must not be asked about");
+        assertTrue(new DefaultCertificateStore(new AcceptingTrustManager()).verify(noPrompt, "example.net", chain));
     }
 
     @Test
     public void testStoreAsksWhenNameDoesNotMatch() throws Exception {
         final List<X509Certificate> chain = Collections.singletonList(TestCertificates.selfSigned("other.net", 30));
         final FakeDialogService dialogs = new FakeDialogService();
-        assertTrue(new FxCertificateStore(new AcceptingTrustManager()).verify(new FxCertificateTrustCallback(dialogs), "example.net", chain));
+        assertTrue(new DefaultCertificateStore(new AcceptingTrustManager()).verify(new FxCertificateTrustCallback(dialogs), "example.net", chain));
         assertEquals(1, dialogs.titles.size());
     }
 
@@ -120,7 +140,7 @@ public class FxCertificateTest {
         // A self-signed certificate is not trusted by the runtime
         final List<X509Certificate> chain = Collections.singletonList(TestCertificates.selfSigned("example.net", 30));
         final FakeDialogService dialogs = new FakeDialogService();
-        assertTrue(new FxCertificateStore().verify(new FxCertificateTrustCallback(dialogs), "example.net", chain));
+        assertTrue(new DefaultCertificateStore().verify(new FxCertificateTrustCallback(dialogs), "example.net", chain));
         assertEquals(1, dialogs.titles.size());
     }
 
