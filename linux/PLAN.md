@@ -1543,6 +1543,8 @@ the module are 108 (1 skipped without a keyring) and every scenario named below 
 
   Released as 9.6.1.46511 and confirmed on the desktop of the owner on 2026-11-13: the Google Drive login works and no certificate dialog appears.
 
+  Upstream sync of 2026-12-01: upstream moved the same check into the core. `DefaultCertificateStore` now checks the validity, the host name and the chain against the root certificates of the runtime, and asks once with every reason. `FxCertificateStore` is removed and `DefaultCertificateStore` is registered in its place. `CertificateTrustCallback.prompt` got a `message` argument with those reasons; `FxCertificateTrustCallback` shows it above the details of the certificate. Not yet seen on a desktop.
+
 - [x] **7.10 Owner test of 9.6.1.46511: a disconnect from Google Drive that never ended** (2026-11-13)
 
   After the window had sat connected to Google Drive for a while, a double click on the Megalog bookmark showed "Disconnecting google" at the bottom and stayed there; the owner quit the application. It could not be reproduced: a fresh Google Drive connection disconnects at once and Megalog opens. Not the cause: the status line is only overwritten by the next action (the mount of Megalog says "Mounting megalog" as soon as it starts), so the disconnect itself did not finish; closing a Google Drive session makes no request (`Session.close` resets the credentials and shuts the HTTP transport down), so an expired token is not it; nothing runs periodically in the Linux browser while it idles. Candidates: the lock of `StatelessSessionPool`, held by an action that was still in `borrow`, or the HTTP transport shutdown. No thread dump was taken, as the process had been restarted before it was asked for.

@@ -15,6 +15,7 @@ package ch.cyberduck.ui.fx;
  * GNU General Public License for more details.
  */
 
+import ch.cyberduck.core.DefaultCertificateStore;
 import ch.cyberduck.core.Local;
 import ch.cyberduck.core.cryptomator.DefaultVaultProvider;
 import ch.cyberduck.core.editor.DefaultEditorFactory;
@@ -190,7 +191,8 @@ public class LinuxApplicationPreferences extends DefaultPreferences {
         this.setDefault("factory.passwordcallback.class", FxPasswordCallback.class.getName());
         this.setDefault("factory.hostkeycallback.class", FxHostKeyCallback.class.getName());
         this.setDefault("factory.certificatetrustcallback.class", FxCertificateTrustCallback.class.getName());
-        this.setDefault("factory.certificatestore.class", FxCertificateStore.class.getName());
+        // Checks a chain against the root certificates of the runtime and asks about the ones that fail
+        this.setDefault("factory.certificatestore.class", DefaultCertificateStore.class.getName());
         this.setDefault("factory.alertcallback.class", FxAlertCallback.class.getName());
         this.setDefault("factory.transfererrorcallback.class", FxTransferErrorCallback.class.getName());
         for(Transfer.Type type : Transfer.Type.values()) {
