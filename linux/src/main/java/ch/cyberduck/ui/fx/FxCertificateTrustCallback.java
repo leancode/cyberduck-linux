@@ -16,6 +16,8 @@ package ch.cyberduck.ui.fx;
  */
 
 import ch.cyberduck.core.CertificateTrustCallback;
+import ch.cyberduck.core.UserDateFormatterFactory;
+import ch.cyberduck.core.date.UserDateFormatter;
 import ch.cyberduck.core.exception.ConnectionCanceledException;
 
 import org.apache.commons.codec.digest.DigestUtils;
@@ -54,8 +56,8 @@ public class FxCertificateTrustCallback implements CertificateTrustCallback {
         if(certificates.isEmpty()) {
             throw new ConnectionCanceledException(String.format("No certificate sent by %s", hostname));
         }
-        if(!dialogs.confirm(String.format("Certificate not trusted for %s", hostname), describe(hostname, message, certificates.get(0)),
-            "Continue", "Cancel", false).accepted()) {
+        if(!dialogs.caution(String.format("Certificate not trusted for %s", hostname), describe(hostname, message, certificates.get(0)),
+            "Continue", "Cancel")) {
             throw new ConnectionCanceledException();
         }
     }
@@ -78,7 +80,9 @@ public class FxCertificateTrustCallback implements CertificateTrustCallback {
         text.append("\n\n");
         text.append(String.format("Subject: %s%n", certificate.getSubjectX500Principal().getName()));
         text.append(String.format("Issuer: %s%n", certificate.getIssuerX500Principal().getName()));
-        text.append(String.format("Valid from %s until %s%n", certificate.getNotBefore(), certificate.getNotAfter()));
+        final UserDateFormatter dates = UserDateFormatterFactory.get();
+        text.append(String.format("Valid from: %s%n", dates.getMediumFormat(certificate.getNotBefore().getTime(), false)));
+        text.append(String.format("Valid until: %s%n", dates.getMediumFormat(certificate.getNotAfter().getTime(), false)));
         if(StringUtils.isBlank(message)) {
             // The message of the certificate store says so itself
             try {
@@ -92,12 +96,26 @@ public class FxCertificateTrustCallback implements CertificateTrustCallback {
             }
         }
         try {
-            text.append(String.format("SHA-256 fingerprint: %s", fingerprint(certificate.getEncoded())));
+            text.append(String.format("SHA-256 fingerprint:%n%s", lines(fingerprint(certificate.getEncoded()))));
         }
         catch(CertificateEncodingException e) {
             log.warn("Failure encoding certificate. {}", e.getMessage());
         }
         return text.toString();
+    }
+
+    /**
+     * The fingerprint is wider than the dialog, which would break it wherever the line ends
+     *
+     * @param fingerprint Pairs separated by colons
+     * @return Two lines with half of the pairs each
+     */
+    static String lines(final String fingerprint) {
+        final int middle = fingerprint.length() / 2;
+        if(middle < 1 || fingerprint.charAt(middle) != ':') {
+            return fingerprint;
+        }
+        return String.format("%s%n%s", fingerprint.substring(0, middle), fingerprint.substring(middle + 1));
     }
 
     /**

@@ -31,6 +31,7 @@ import java.util.function.Supplier;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
@@ -107,8 +108,21 @@ public class FxDialogService implements DialogService {
 
     @Override
     public Confirmation confirm(final String title, final String message, final String defaultButton, final String cancelButton, final boolean suppressible) {
+        return this.confirm(title, message, defaultButton, cancelButton, suppressible, false);
+    }
+
+    @Override
+    public boolean caution(final String title, final String message, final String acceptButton, final String cancelButton) {
+        return this.confirm(title, message, acceptButton, cancelButton, false, true).accepted();
+    }
+
+    /**
+     * @param cautious Make the button to cancel the default instead of the button to continue
+     */
+    private Confirmation confirm(final String title, final String message, final String acceptButton, final String cancelButton,
+                                 final boolean suppressible, final boolean cautious) {
         return this.onApplicationThread(() -> {
-            final ButtonType accept = new ButtonType(defaultButton, ButtonBar.ButtonData.OK_DONE);
+            final ButtonType accept = new ButtonType(acceptButton, ButtonBar.ButtonData.OK_DONE);
             final ButtonType cancel = new ButtonType(cancelButton, ButtonBar.ButtonData.CANCEL_CLOSE);
             final Alert alert = new Alert(Alert.AlertType.CONFIRMATION, message, accept, cancel);
             this.owner(alert);
@@ -119,6 +133,13 @@ public class FxDialogService implements DialogService {
             if(suppressible) {
                 alert.getDialogPane().setExpandableContent(null);
                 alert.getDialogPane().setContent(this.withCheckbox(message, suppress));
+            }
+            if(cautious) {
+                final Button decline = (Button) alert.getDialogPane().lookupButton(cancel);
+                ((Button) alert.getDialogPane().lookupButton(accept)).setDefaultButton(false);
+                decline.setDefaultButton(true);
+                // The Space key presses the button with the focus
+                alert.setOnShown(event -> Platform.runLater(decline::requestFocus));
             }
             final boolean accepted = alert.showAndWait().filter(type -> type == accept).isPresent();
             return new Confirmation(accepted, suppressible && suppress.isSelected());

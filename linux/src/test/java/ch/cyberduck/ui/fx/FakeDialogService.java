@@ -54,6 +54,13 @@ public class FakeDialogService implements DialogService {
     }
 
     @Override
+    public boolean caution(final String title, final String message, final String acceptButton, final String cancelButton) {
+        titles.add(title);
+        messages.add(message);
+        return confirmation.accepted();
+    }
+
+    @Override
     public String input(final String title, final String message, final String initial) {
         titles.add(title);
         return input;

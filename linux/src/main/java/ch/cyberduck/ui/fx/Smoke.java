@@ -420,10 +420,16 @@ public final class Smoke {
             System.out.printf("Certificate dialog: %s | %s%n", header, content);
             check("names the server", header.contains("localhost"));
             check("shows the subject", content.contains("CN=localhost"));
-            check("shows the fingerprint", content.contains("SHA-256 fingerprint: "));
+            check("gives the reason of the certificate store", content.contains("unknown certifying authority"));
+            check("shows the fingerprint", content.contains("SHA-256 fingerprint:"));
+            // Continue is the first button, Cancel the second. The Enter key must not accept the certificate.
+            check("cancel is the default button", onFx(() -> {
+                final DialogPane pane = dialog();
+                return !((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().get(0))).isDefaultButton()
+                    && ((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().get(1))).isDefaultButton();
+            }));
             onFx(() -> {
                 final DialogPane pane = dialog();
-                // Continue is the first button, Cancel the second
                 ((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().get(trust ? 0 : 1))).fire();
                 return null;
             });

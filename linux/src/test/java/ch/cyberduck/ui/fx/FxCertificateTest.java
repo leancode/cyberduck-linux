@@ -17,6 +17,8 @@ package ch.cyberduck.ui.fx;
 
 import ch.cyberduck.core.CertificateTrustCallback;
 import ch.cyberduck.core.DefaultCertificateStore;
+import ch.cyberduck.core.UserDateFormatterFactory;
+import ch.cyberduck.core.date.UserDateFormatter;
 import ch.cyberduck.core.exception.ConnectionCanceledException;
 
 import org.junit.Test;
@@ -57,12 +59,32 @@ public class FxCertificateTest {
     public void testDescription() throws Exception {
         final String text = FxCertificateTrustCallback.describe("example.net", null, TestCertificates.selfSigned("example.net", 30));
         assertTrue(text.contains("CN=example.net"));
-        assertTrue(text.contains("SHA-256 fingerprint: "));
+        assertTrue(text.contains("SHA-256 fingerprint:"));
         assertFalse(text.contains("expired"));
-        final String fingerprint = text.substring(text.indexOf("SHA-256 fingerprint: ") + "SHA-256 fingerprint: ".length()).trim();
-        // 32 bytes as hex pairs separated by colons
-        assertEquals(32 * 3 - 1, fingerprint.length());
-        assertTrue(fingerprint.matches("([0-9A-F]{2}:){31}[0-9A-F]{2}"));
+        // 32 bytes as hex pairs separated by colons, on two lines that fit the dialog
+        final String[] fingerprint = text.substring(text.indexOf("SHA-256 fingerprint:") + "SHA-256 fingerprint:".length()).trim().split("\\R");
+        assertEquals(2, fingerprint.length);
+        for(String line : fingerprint) {
+            assertTrue(line, line.matches("([0-9A-F]{2}:){15}[0-9A-F]{2}"));
+        }
+    }
+
+    @Test
+    public void testDescriptionDatesInFormatOfUser() throws Exception {
+        final X509Certificate certificate = TestCertificates.selfSigned("example.net", 30);
+        final String text = FxCertificateTrustCallback.describe("example.net", null, certificate);
+        final UserDateFormatter dates = UserDateFormatterFactory.get();
+        assertTrue(text, text.contains("Valid from: " + dates.getMediumFormat(certificate.getNotBefore().getTime(), false)));
+        assertTrue(text, text.contains("Valid until: " + dates.getMediumFormat(certificate.getNotAfter().getTime(), false)));
+        // Not the form of Date.toString
+        assertFalse(text, text.contains(certificate.getNotAfter().toString()));
+    }
+
+    @Test
+    public void testFingerprintLines() {
+        assertEquals(String.format("AA:BB%nCC:DD"), FxCertificateTrustCallback.lines("AA:BB:CC:DD"));
+        assertEquals("AA", FxCertificateTrustCallback.lines("AA"));
+        assertEquals("", FxCertificateTrustCallback.lines(""));
     }
 
     @Test
@@ -79,7 +101,7 @@ public class FxCertificateTest {
         assertEquals(text.indexOf("expired"), text.lastIndexOf("expired"));
         assertFalse(text.contains("is not trusted by this computer"));
         assertTrue(text.contains("CN=example.net"));
-        assertTrue(text.contains("SHA-256 fingerprint: "));
+        assertTrue(text.contains("SHA-256 fingerprint:"));
     }
 
     @Test

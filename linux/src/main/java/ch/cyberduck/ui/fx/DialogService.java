@@ -48,6 +48,18 @@ public interface DialogService {
     Confirmation confirm(String title, String message, String defaultButton, String cancelButton, boolean suppressible);
 
     /**
+     * Ask about something that is risky to accept, such as a certificate that is not trusted. The button to cancel is
+     * the default, so that the Enter key does not accept.
+     *
+     * @param title        Short summary
+     * @param message      Details
+     * @param acceptButton Label to continue
+     * @param cancelButton Label to cancel
+     * @return True if the user chose to continue
+     */
+    boolean caution(String title, String message, String acceptButton, String cancelButton);
+
+    /**
      * Ask for a line of text, for example the name of a new folder
      *
      * @param title   Short summary

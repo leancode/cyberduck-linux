@@ -162,6 +162,47 @@ public class FxDialogServiceTest {
     }
 
     @Test(timeout = 60000L)
+    public void testCautionDefaultsToCancel() throws Exception {
+        final Thread[] thread = new Thread[1];
+        final AtomicReference<Boolean> result = ask(() -> service.caution("Certificate not trusted", "Message", "Continue", "Cancel"), thread);
+        final DialogPane pane = awaitDialog();
+        onFx(() -> {
+            // The Enter key presses the default button
+            assertFalse(((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().get(0))).isDefaultButton());
+            assertTrue(((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().get(1))).isDefaultButton());
+            assertTrue(((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().get(1))).isCancelButton());
+            return null;
+        });
+        press(pane, pane.getButtonTypes().get(1));
+        thread[0].join();
+        assertFalse(result.get());
+    }
+
+    @Test(timeout = 60000L)
+    public void testCautionAccepted() throws Exception {
+        final Thread[] thread = new Thread[1];
+        final AtomicReference<Boolean> result = ask(() -> service.caution("Certificate not trusted", "Message", "Continue", "Cancel"), thread);
+        final DialogPane pane = awaitDialog();
+        press(pane, pane.getButtonTypes().get(0));
+        thread[0].join();
+        assertTrue(result.get());
+    }
+
+    @Test(timeout = 60000L)
+    public void testConfirmDefaultsToContinue() throws Exception {
+        final Thread[] thread = new Thread[1];
+        final AtomicReference<DialogService.Confirmation> result = ask(() -> service.confirm("Title", "Message", "Continue", "Cancel", false), thread);
+        final DialogPane pane = awaitDialog();
+        onFx(() -> {
+            assertTrue(((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().get(0))).isDefaultButton());
+            return null;
+        });
+        press(pane, pane.getButtonTypes().get(0));
+        thread[0].join();
+        assertTrue(result.get().accepted());
+    }
+
+    @Test(timeout = 60000L)
     public void testErrorWaitsUntilAcknowledged() throws Exception {
         final Thread[] thread = new Thread[1];
         final AtomicReference<String> done = ask(() -> {
