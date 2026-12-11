@@ -230,13 +230,18 @@ public class MainController extends BundleController implements NSApplication.De
     }
 
     /**
-     * Browser with key focus
+     * Browser with key focus or the main window when another window such as a panel has key focus
      *
-     * @return Null if no browser window is open
+     * @return Null if no browser window is key or main window
      */
     public BrowserController getBrowser() {
         for(BrowserController browser : browsers) {
             if(browser.window().isKeyWindow()) {
+                return browser;
+            }
+        }
+        for(BrowserController browser : browsers) {
+            if(browser.window().isMainWindow()) {
                 return browser;
             }
         }
@@ -340,25 +345,27 @@ public class MainController extends BundleController implements NSApplication.De
         this.editMenuDelegate = new EditMenuDelegate() {
             @Override
             protected Path getEditable() {
-                final List<BrowserController> b = MainController.getBrowsers();
-                for(BrowserController controller : b) {
-                    if(controller.window().isKeyWindow()) {
-                        final Path selected = controller.getSelectedPath();
-                        if(null == selected) {
-                            return null;
-                        }
-                        if(controller.isEditable(selected)) {
-                            return selected;
-                        }
-                        return null;
-                    }
+                final BrowserController controller = MainController.this.getBrowser();
+                if(null == controller) {
+                    return null;
+                }
+                final Path selected = controller.getSelectedPath();
+                if(null == selected) {
+                    return null;
+                }
+                if(controller.isEditable(selected)) {
+                    return selected;
                 }
                 return null;
             }
 
             @Override
             protected ID getTarget() {
-                return MainController.this.getBrowser().id();
+                final BrowserController controller = MainController.this.getBrowser();
+                if(null == controller) {
+                    return null;
+                }
+                return controller.id();
             }
         };
         this.editMenu.setDelegate(editMenuDelegate.id());
@@ -369,32 +376,29 @@ public class MainController extends BundleController implements NSApplication.De
         this.urlMenuDelegate = new CopyURLMenuDelegate() {
             @Override
             protected SessionPool getSession() {
-                final List<BrowserController> b = MainController.getBrowsers();
-                for(BrowserController controller : b) {
-                    if(controller.window().isKeyWindow()) {
-                        if(controller.isMounted()) {
-                            return controller.getSession();
-                        }
-                    }
+                final BrowserController controller = MainController.this.getBrowser();
+                if(null == controller) {
+                    return null;
+                }
+                if(controller.isMounted()) {
+                    return controller.getSession();
                 }
                 return null;
             }
 
             @Override
             protected List<Path> getSelected() {
-                final List<BrowserController> b = MainController.getBrowsers();
-                for(BrowserController controller : b) {
-                    if(controller.window().isKeyWindow()) {
-                        final List<Path> selected = controller.getSelectedPaths();
-                        if(selected.isEmpty()) {
-                            if(controller.isMounted()) {
-                                return Collections.singletonList(controller.workdir());
-                            }
-                        }
-                        return selected;
+                final BrowserController controller = MainController.this.getBrowser();
+                if(null == controller) {
+                    return Collections.emptyList();
+                }
+                final List<Path> selected = controller.getSelectedPaths();
+                if(selected.isEmpty()) {
+                    if(controller.isMounted()) {
+                        return Collections.singletonList(controller.workdir());
                     }
                 }
-                return Collections.emptyList();
+                return selected;
             }
         };
         this.urlMenu.setDelegate(urlMenuDelegate.id());
@@ -405,32 +409,29 @@ public class MainController extends BundleController implements NSApplication.De
         this.openUrlMenuDelegate = new OpenURLMenuDelegate() {
             @Override
             protected SessionPool getSession() {
-                final List<BrowserController> b = MainController.getBrowsers();
-                for(BrowserController controller : b) {
-                    if(controller.window().isKeyWindow()) {
-                        if(controller.isMounted()) {
-                            return controller.getSession();
-                        }
-                    }
+                final BrowserController controller = MainController.this.getBrowser();
+                if(null == controller) {
+                    return null;
+                }
+                if(controller.isMounted()) {
+                    return controller.getSession();
                 }
                 return null;
             }
 
             @Override
             protected List<Path> getSelected() {
-                final List<BrowserController> b = MainController.getBrowsers();
-                for(BrowserController controller : b) {
-                    if(controller.window().isKeyWindow()) {
-                        final List<Path> selected = controller.getSelectedPaths();
-                        if(selected.isEmpty()) {
-                            if(controller.isMounted()) {
-                                return Collections.singletonList(controller.workdir());
-                            }
-                        }
-                        return selected;
+                final BrowserController controller = MainController.this.getBrowser();
+                if(null == controller) {
+                    return Collections.emptyList();
+                }
+                final List<Path> selected = controller.getSelectedPaths();
+                if(selected.isEmpty()) {
+                    if(controller.isMounted()) {
+                        return Collections.singletonList(controller.workdir());
                     }
                 }
-                return Collections.emptyList();
+                return selected;
             }
         };
         this.openUrlMenu.setDelegate(openUrlMenuDelegate.id());
@@ -952,7 +953,9 @@ public class MainController extends BundleController implements NSApplication.De
             }
         });
         final Rendezvous bonjour = RendezvousFactory.instance();
-        bonjour.addListener(new NotificationRendezvousListener(bonjour));
+        if(preferences.getBoolean("rendezvous.notification.enable")) {
+            bonjour.addListener(new NotificationRendezvousListener(bonjour));
+        }
         final SchemeHandler schemeHandler = SchemeHandlerFactory.get();
         if(preferences.getBoolean("defaulthandler.reminder") && preferences.getInteger("uses") > 0) {
             if(!schemeHandler.isDefaultHandler(Arrays.asList(Scheme.ftp.name(), Scheme.ftps.name(), Scheme.sftp.name()),
@@ -1021,9 +1024,6 @@ public class MainController extends BundleController implements NSApplication.De
         });
         // Import thirdparty bookmarks.
         this.background(new ImporterBackgroundAction(bookmarks, bookmarksSemaphore));
-        final CrashReporter reporter = CrashReporter.create();
-        log.info("Check for crash report");
-        reporter.checkForCrash(preferences.getProperty("website.crash"));
         if(updater.hasUpdatePrivileges()) {
             if(preferences.getBoolean("update.check")) {
                 final long next = preferences.getLong("update.check.timestamp") + preferences.getLong("update.check.interval") * 1000;

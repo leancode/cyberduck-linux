@@ -6,7 +6,7 @@
     <artifactId>parent</artifactId>
     <name>Cyberduck</name>
     <packaging>pom</packaging>
-    <version>9.7.0-SNAPSHOT</version>
+    <version>9.8.0-SNAPSHOT</version>
 
     <modules>
         <module>defaults</module>
@@ -15,7 +15,7 @@
         <module>core</module>
         <module>core/dylib</module>
         <module>core/dll</module>
-        <module>core/native</module>
+        <module>windows/core</module>
         <module>i18n</module>
         <module>profiles</module>
         <!-- Encryption-->
@@ -25,7 +25,7 @@
         <!-- Native components -->
         <module>bonjour</module>
         <module>bonjour/dll</module>
-        <module>bonjour/native</module>
+        <module>windows/bonjour</module>
         <module>importer</module>
         <module>importer/dll</module>
         <!-- Protocols -->
@@ -95,7 +95,7 @@
         <google-http-client.version>2.2.0</google-http-client.version>
         <jwt.version>4.6.2</jwt.version>
         <java-native-dll>8u312b07</java-native-dll>
-        <rococoa-version>0.10.0</rococoa-version>
+        <rococoa-version>0.10.2</rococoa-version>
         <jansi.version>2.4.2</jansi.version>
         <testcontainers.version>2.0.5</testcontainers.version>
         <surefire.group.excluded>ch.cyberduck.test.IntegrationTest</surefire.group.excluded>
@@ -232,7 +232,7 @@
             </dependency>
             <dependency>
                 <groupId>org.apache.logging.log4j</groupId>
-                <artifactId>log4j-slf4j-impl</artifactId>
+                <artifactId>log4j-slf4j2-impl</artifactId>
                 <version>${log4j-version}</version>
             </dependency>
             <dependency>
@@ -762,6 +762,9 @@
                                     <ignoredScopes>
                                         <ignoreScope>test</ignoreScope>
                                     </ignoredScopes>
+                                    <excludes>
+                                        <exclude>org.rococoa</exclude>
+                                    </excludes>
                                 </enforceBytecodeVersion>
                             </rules>
                             <fail>true</fail>
@@ -777,6 +780,9 @@
                                 <requireMavenVersion>
                                     <version>3.8.0</version>
                                 </requireMavenVersion>
+                                <requireJavaVersion>
+                                    <version>25</version>
+                                </requireJavaVersion>
                             </rules>
                         </configuration>
                     </execution>
