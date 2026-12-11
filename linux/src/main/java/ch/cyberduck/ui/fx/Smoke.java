@@ -1405,6 +1405,7 @@ public final class Smoke {
         });
         await("about window", () -> onFx(() -> null != dialog()));
         check("about names the program", onFx(() -> dialog().getHeaderText().startsWith("Cyberduck")));
+        check("about gives the build number", onFx(() -> !dialog().getHeaderText().contains("SNAPSHOT")));
         closeDialog();
         // A directory that cannot be listed leaves the previous one in place
         onFx(() -> {

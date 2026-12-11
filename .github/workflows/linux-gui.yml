@@ -92,7 +92,8 @@ jobs:
           apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ./cyberduck_*.deb xvfb
       - name: Start the installed application
         run: |
-          cyberduck --version
+          # The program names the version of its package
+          cyberduck --version | grep -x "Cyberduck $(dpkg-query -W -f='${Version}' cyberduck)"
           mkdir -p /tmp/files && touch /tmp/files/a /tmp/files/b
           xvfb-run -a cyberduck --smoke list /tmp/files
       - name: Remove
@@ -113,7 +114,8 @@ jobs:
         run: dnf install -y ./cyberduck-*.rpm xorg-x11-server-Xvfb
       - name: Start the installed application
         run: |
-          cyberduck --version
+          # The program names the version of its package
+          cyberduck --version | grep -x "Cyberduck $(rpm -q --qf '%{VERSION}' cyberduck)"
           mkdir -p /tmp/files && touch /tmp/files/a /tmp/files/b
           xvfb-run -a cyberduck --smoke list /tmp/files
       - name: Remove

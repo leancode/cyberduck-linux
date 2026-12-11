@@ -15,7 +15,10 @@ package ch.cyberduck.ui.fx;
  * GNU General Public License for more details.
  */
 
+import ch.cyberduck.core.preferences.Preferences;
 import ch.cyberduck.core.preferences.PreferencesFactory;
+
+import org.apache.commons.lang3.StringUtils;
 
 public final class Version {
 
@@ -24,9 +27,27 @@ public final class Version {
     }
 
     /**
-     * @return Application version as configured in the preferences
+     * @return Application version with the build number, as in the name of the package
      */
     public static String get() {
-        return PreferencesFactory.get().getProperty("application.version");
+        final Preferences preferences = PreferencesFactory.get();
+        return format(preferences.getProperty("application.version"), preferences.getProperty("application.revision"));
+    }
+
+    /**
+     * @param version  Version of the project, for example 9.8.0-SNAPSHOT
+     * @param revision Build number. May be missing when not started from a package.
+     * @return Version of the package, for example 9.8.0.47329
+     */
+    static String format(final String version, final String revision) {
+        if(StringUtils.isBlank(version)) {
+            return version;
+        }
+        // Builds between two releases of the project carry this suffix. The build number tells them apart.
+        final String release = StringUtils.removeEnd(version, "-SNAPSHOT");
+        if(StringUtils.isBlank(revision)) {
+            return release;
+        }
+        return String.format("%s.%s", release, revision);
     }
 }

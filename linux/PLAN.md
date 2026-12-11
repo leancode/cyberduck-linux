@@ -1569,6 +1569,10 @@ the module are 108 (1 skipped without a keyring) and every scenario named below 
 
   Sync of 2026-12-11 (145 commits): upstream is at 9.8.0-SNAPSHOT, so the packages are 9.8.0 from here on. Upstream now starts to download the files of a folder while it is still listing it (`queue.download.incremental`, on by default), and `TransferProgress.isDetermined` is false as long as the total is growing. The Transfers window shows the bar without a value during that time, as the macOS window does, instead of a value that jumps back each time the total grows (`TransferController.fractionOf`). Not yet seen on a desktop.
 
+- [x] **7.12 Build number in the About window** (2026-12-11)
+
+  The owner saw "Cyberduck 9.8.0-SNAPSHOT" in the About window of the package 9.8.0.47329. `Version.get` now gives the version of the package, `9.8.0.47329`: the project version without `-SNAPSHOT`, then the build number from `application.revision`. The same text is printed by `--version` and filled into a bug report. Checked by `VersionTest`; the install jobs compare the output of `cyberduck --version` with the version of the installed package. Not yet seen on a desktop.
+
 - [ ] **7.2 First release**
 
   After the Yes items of 6.12 are done and tested again on a desktop: a pre-release tag such as `v9.6.0-linux.1` (upstream version plus the Linux build). It is the first real run of the release workflow (4.6). Until upstream agrees on the name, the packages are described as a community build, "Cyberduck for Linux (unofficial)", because "Cyberduck" is a trademark of iterate GmbH.

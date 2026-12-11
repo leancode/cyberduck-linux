@@ -100,7 +100,8 @@ jobs:
       - name: Install the deb with its dependencies and start it
         run: |
           sudo apt-get -o Acquire::Retries=5 install -y ./linux/target/release/cyberduck_*.deb
-          cyberduck --version
+          # The program names the version of its package
+          cyberduck --version | grep -x "Cyberduck $(dpkg-query -W -f='${Version}' cyberduck)"
           mkdir -p /tmp/files && touch /tmp/files/a /tmp/files/b
           xvfb-run -a cyberduck --smoke list /tmp/files
       - name: Archive DEB
