@@ -1,0 +1,266 @@
+package ch.cyberduck.ui.fx;
+
+/*
+ * Copyright (c) 2002-2026 iterate GmbH. All rights reserved.
+ * https://cyberduck.io/
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ */
+
+import ch.cyberduck.core.Controller;
+import ch.cyberduck.core.preferences.Preferences;
+import ch.cyberduck.core.preferences.PreferencesFactory;
+import ch.cyberduck.core.proxy.ProxyFactory;
+import ch.cyberduck.core.threading.DefaultMainAction;
+import ch.cyberduck.core.updater.AbstractPeriodicUpdateChecker;
+
+import org.apache.commons.lang3.StringUtils;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Asks the repository of this application for its latest release and compares the build number with the one that is
+ * running. Nothing is downloaded or installed. The check runs in the background and the listeners are told on the
+ * thread of the user interface.
+ */
+public class LinuxUpdateChecker extends AbstractPeriodicUpdateChecker {
+    private static final Logger log = LogManager.getLogger(LinuxUpdateChecker.class);
+
+    /**
+     * Reads what is published at an address
+     */
+    interface Feed {
+        String read(String url) throws IOException;
+    }
+
+    interface Listener {
+        /**
+         * @param background False when the user asked for the check
+         */
+        void checked(Result result, boolean background);
+    }
+
+    enum Status {
+        /**
+         * A newer build is published
+         */
+        available,
+        /**
+         * The running build is the latest
+         */
+        current,
+        /**
+         * The latest release could not be read
+         */
+        failed
+    }
+
+    /**
+     * @param release Latest release or null when it could not be read
+     */
+    record Result(Status status, Release release) {
+    }
+
+    private final Controller controller;
+    private final Preferences preferences;
+    private final Feed feed;
+    private final String suffix;
+    private final Set<Listener> listeners = new CopyOnWriteArraySet<>();
+    private final AtomicBoolean running = new AtomicBoolean();
+    /**
+     * The user asked for a check and waits for the answer
+     */
+    private final AtomicBoolean asked = new AtomicBoolean();
+
+    public LinuxUpdateChecker(final Controller controller) {
+        this(controller, PreferencesFactory.get(), new HttpFeed(), packageSuffix());
+    }
+
+    /**
+     * @param suffix End of the name of the package for this computer or null when not known
+     */
+    LinuxUpdateChecker(final Controller controller, final Preferences preferences, final Feed feed, final String suffix) {
+        super(controller);
+        this.controller = controller;
+        this.preferences = preferences;
+        this.feed = feed;
+        this.suffix = suffix;
+    }
+
+    void addListener(final Listener listener) {
+        listeners.add(listener);
+    }
+
+    @Override
+    public void check(final boolean background) {
+        if(!background) {
+            asked.set(true);
+        }
+        if(!running.compareAndSet(false, true)) {
+            log.debug("Check for update already running");
+            return;
+        }
+        final Thread thread = new Thread(() -> {
+            Result result;
+            try {
+                result = this.lookup();
+            }
+            catch(RuntimeException e) {
+                log.warn("Failure checking for update. {}", e.getMessage());
+                result = new Result(Status.failed, null);
+            }
+            final Result found = result;
+            final boolean quiet = !asked.getAndSet(false);
+            running.set(false);
+            controller.invoke(new DefaultMainAction() {
+                @Override
+                public void run() {
+                    for(Listener listener : listeners) {
+                        listener.checked(found, quiet);
+                    }
+                }
+            });
+        }, "updater-check");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /**
+     * Read the latest release and compare it with the running build. Blocks.
+     */
+    Result lookup() {
+        preferences.setProperty("update.check.timestamp", System.currentTimeMillis());
+        final String url = preferences.getProperty(String.format("update.feed.%s", preferences.getProperty("update.feed")));
+        if(StringUtils.isBlank(url)) {
+            log.warn("No address to check for updates");
+            return new Result(Status.failed, null);
+        }
+        final Release release;
+        try {
+            release = Release.parse(feed.read(url), preferences.getProperty("website.linux"), suffix);
+        }
+        catch(IOException e) {
+            log.warn("Failure reading {}. {}", url, e.getMessage());
+            return new Result(Status.failed, null);
+        }
+        if(null == release) {
+            log.warn("No release found at {}", url);
+            return new Result(Status.failed, null);
+        }
+        if(release.isNewerThan(preferences.getProperty("application.revision"))) {
+            log.info("Found update {}", release);
+            return new Result(Status.available, release);
+        }
+        return new Result(Status.current, release);
+    }
+
+    /**
+     * @return End of the name of the package that was installed on this computer or null when it was not installed
+     * from a package
+     */
+    static String packageSuffix() {
+        return packageSuffix(System.getProperty("os.arch"),
+            Files.exists(Paths.get("/var/lib/dpkg/info/cyberduck.list")),
+            Files.isDirectory(Paths.get("/usr/lib/sysimage/rpm")) || Files.isDirectory(Paths.get("/var/lib/rpm")));
+    }
+
+    /**
+     * @param architecture Processor as named by the runtime
+     * @param deb          Installed with dpkg
+     * @param rpm          The computer has a database of rpm packages
+     */
+    static String packageSuffix(final String architecture, final boolean deb, final boolean rpm) {
+        final boolean arm = "aarch64".equals(architecture) || "arm64".equals(architecture);
+        if(!arm && !"amd64".equals(architecture) && !"x86_64".equals(architecture)) {
+            return null;
+        }
+        if(deb) {
+            return arm ? "_arm64.deb" : "_amd64.deb";
+        }
+        if(rpm) {
+            return arm ? ".aarch64.rpm" : ".x86_64.rpm";
+        }
+        return null;
+    }
+
+    /**
+     * Reads the address with the proxy of the system when that is switched on in the preferences
+     */
+    static final class HttpFeed implements Feed {
+        private static final int TIMEOUT_MILLIS = 15000;
+        private static final int LIMIT_BYTES = 1 << 20;
+
+        @Override
+        public String read(final String url) throws IOException {
+            final URL address;
+            try {
+                address = new URI(url).toURL();
+            }
+            catch(URISyntaxException | IllegalArgumentException e) {
+                throw new IOException(String.format("Invalid address %s", url), e);
+            }
+            final URLConnection connection;
+            if(address.getProtocol().startsWith("http")) {
+                connection = address.openConnection(proxy(url));
+            }
+            else {
+                connection = address.openConnection();
+            }
+            connection.setConnectTimeout(TIMEOUT_MILLIS);
+            connection.setReadTimeout(TIMEOUT_MILLIS);
+            if(connection instanceof HttpURLConnection http) {
+                http.setRequestProperty("Accept", "application/vnd.github+json");
+                // Only the name and the version of the application. GitHub does not answer without one.
+                http.setRequestProperty("User-Agent", String.format("Cyberduck/%s", Version.get()));
+                final int status = http.getResponseCode();
+                if(status != HttpURLConnection.HTTP_OK) {
+                    http.disconnect();
+                    throw new IOException(String.format("Status %d", status));
+                }
+            }
+            try(InputStream in = connection.getInputStream()) {
+                return new String(in.readNBytes(LIMIT_BYTES), StandardCharsets.UTF_8);
+            }
+        }
+
+        private static Proxy proxy(final String url) {
+            final ch.cyberduck.core.proxy.Proxy found = ProxyFactory.get().find(url);
+            if(null == found || StringUtils.isBlank(found.getHostname())) {
+                return Proxy.NO_PROXY;
+            }
+            switch(found.getType()) {
+                case HTTP:
+                case HTTPS:
+                    return new Proxy(Proxy.Type.HTTP, new InetSocketAddress(found.getHostname(), found.getPort()));
+                case SOCKS:
+                    return new Proxy(Proxy.Type.SOCKS, new InetSocketAddress(found.getHostname(), found.getPort()));
+                default:
+                    return Proxy.NO_PROXY;
+            }
+        }
+    }
+}

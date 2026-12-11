@@ -102,6 +102,13 @@ public class LinuxApplicationPreferences extends DefaultPreferences {
         store.remove(property);
     }
 
+    /**
+     * @return True if the user has set a value, as opposed to the default being in effect
+     */
+    public boolean isStored(final String property) {
+        return store.containsKey(property);
+    }
+
     @Override
     public String getProperty(final String property) {
         final String value = store.getProperty(property);
@@ -154,6 +161,8 @@ public class LinuxApplicationPreferences extends DefaultPreferences {
         // Problems of this version are reported to the repository of this version. The text is the version of the program.
         this.setDefault("website.bug", "https://github.com/leancode/cyberduck-linux/issues/new?body=Version%20{0}");
         this.setDefault("website.linux", "https://github.com/leancode/cyberduck-linux");
+        // The latest release of this repository. Only addresses below the releases of website.linux are opened.
+        this.setDefault("update.feed.release", "https://api.github.com/repos/leancode/cyberduck-linux/releases/latest");
         // Log in like ssh does without being told: with the keys of the ssh agent (SSH_AUTH_SOCK), with the settings of
         // ~/.ssh/config, and with the default key files. The core looks for one RSA and one DSA key file, so these two
         // places hold the keys that are in use today: the Ed25519 key first, then the RSA key.
@@ -203,6 +212,7 @@ public class LinuxApplicationPreferences extends DefaultPreferences {
         this.setDefault("factory.vaultprovider.class", DefaultVaultProvider.class.getName());
         this.setDefault("factory.iconcache.class", FxIconCache.class.getName());
         this.setDefault("factory.notification.class", NotifySendNotificationService.class.getName());
+        this.setDefault("factory.updater.class", LinuxUpdateChecker.class.getName());
         // The keyring of the desktop. Falls back to the credentials file when secret-tool is not installed.
         this.setDefault("factory.passwordstore.class", SecretToolPasswordStore.class.getName());
     }

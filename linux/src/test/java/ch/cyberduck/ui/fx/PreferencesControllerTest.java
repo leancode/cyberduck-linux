@@ -75,6 +75,48 @@ public class PreferencesControllerTest {
     }
 
     @Test
+    public void testUpdateCheckIsPersisted() throws Exception {
+        final LinuxApplicationPreferences first = new LinuxApplicationPreferences(this.file());
+        first.setFactories();
+        first.setDefaults();
+        first.load();
+        final UpdateController updates = new UpdateController(first, url -> {
+            throw new java.io.IOException("No network in tests");
+        }, null, url -> {
+            //
+        });
+        final PreferencesController window = new PreferencesController(first, updates);
+        onFx(() -> {
+            window.build();
+            // Not checked before the user has decided
+            assertFalse(window.getUpdateCheck().isSelected());
+            window.getUpdateCheck().fire();
+            return null;
+        });
+        final LinuxApplicationPreferences second = new LinuxApplicationPreferences(this.file());
+        second.setDefaults();
+        second.load();
+        assertTrue(second.isStored("update.check"));
+        assertTrue(second.getBoolean("update.check"));
+        onFx(() -> {
+            window.getUpdateCheck().fire();
+            return null;
+        });
+        // Switched off is a decision too. The next start does not ask.
+        final LinuxApplicationPreferences third = new LinuxApplicationPreferences(this.file());
+        third.setDefaults();
+        third.load();
+        assertTrue(third.isStored("update.check"));
+        assertFalse(third.getBoolean("update.check"));
+        final PreferencesController reopened = new PreferencesController(third, updates);
+        onFx(() -> {
+            reopened.build();
+            assertFalse(reopened.getUpdateCheck().isSelected());
+            return null;
+        });
+    }
+
+    @Test
     public void testChangesArePersisted() throws Exception {
         final LinuxApplicationPreferences first = new LinuxApplicationPreferences(this.file());
         first.setFactories();

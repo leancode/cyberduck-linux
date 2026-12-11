@@ -66,6 +66,27 @@ grep -qx 'logging=WARN' "$HOME/.duck/cyberduck.properties" || fail "preferences:
 ! grep -q 'linux.theme' "$HOME/.duck/cyberduck.properties" || fail "preferences: the choice of the system for the theme was saved as a choice"
 smoke '^SMOKE OK preferences-check timeout=45$' preferences-check
 
+# The first start asks whether to check for updates. A newer build is shown with a link to its package. The latest
+# release is read from a file, so nothing is asked from the network.
+mkdir -p "$work/home-update/.duck"
+cat > "$work/latest.json" <<'JSON'
+{
+  "tag_name": "linux-v99.0.0.99999999",
+  "html_url": "https://github.com/leancode/cyberduck-linux/releases/tag/linux-v99.0.0.99999999",
+  "assets": [
+    {"name": "SHA256SUMS", "browser_download_url": "https://github.com/leancode/cyberduck-linux/releases/download/linux-v99.0.0.99999999/SHA256SUMS"},
+    {"name": "cyberduck-99.0.0.99999999-1.aarch64.rpm", "browser_download_url": "https://github.com/leancode/cyberduck-linux/releases/download/linux-v99.0.0.99999999/cyberduck-99.0.0.99999999-1.aarch64.rpm"},
+    {"name": "cyberduck-99.0.0.99999999-1.x86_64.rpm", "browser_download_url": "https://github.com/leancode/cyberduck-linux/releases/download/linux-v99.0.0.99999999/cyberduck-99.0.0.99999999-1.x86_64.rpm"},
+    {"name": "cyberduck_99.0.0.99999999_amd64.deb", "browser_download_url": "https://github.com/leancode/cyberduck-linux/releases/download/linux-v99.0.0.99999999/cyberduck_99.0.0.99999999_amd64.deb"},
+    {"name": "cyberduck_99.0.0.99999999_arm64.deb", "browser_download_url": "https://github.com/leancode/cyberduck-linux/releases/download/linux-v99.0.0.99999999/cyberduck_99.0.0.99999999_arm64.deb"}
+  ]
+}
+JSON
+printf 'factory.passwordstore.class=ch.cyberduck.core.UnsecureHostPasswordStore\nupdate.feed.release=file://%s/latest.json\n' "$work" > "$work/home-update/.duck/cyberduck.properties"
+HOME="$work/home-update" smoke '^SMOKE OK update 99\.0\.0\.99999999$' update
+grep -qx 'update.check=true' "$work/home-update/.duck/cyberduck.properties" || fail "update: the answer to the question was not saved"
+grep -qx 'update.check.skip=99999999' "$work/home-update/.duck/cyberduck.properties" || fail "update: the skipped build was not saved"
+
 # The scenarios that start transfers have a home of their own, because a finished transfer stays in the list of
 # transfers of the next start, and the download scenario counts the transfers in the list.
 mkdir -p "$work/vault" "$work/home-vault/.duck"

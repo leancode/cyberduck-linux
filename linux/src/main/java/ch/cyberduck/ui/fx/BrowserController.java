@@ -712,6 +712,7 @@ public class BrowserController extends FxController {
                 this.item(Messages.get("Acknowledgments"), () -> this.browse(preferences.getProperty("website.acknowledgments"))),
                 this.item(Messages.get("Privacy Policy"), () -> this.browse(preferences.getProperty("website.privacypolicy"))),
                 new SeparatorMenuItem(),
+                this.item(Messages.get("Check for Update…"), () -> UpdateController.get().check()),
                 this.item(Messages.get("About Cyberduck"), this::about)));
         return menu;
     }

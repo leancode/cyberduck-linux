@@ -64,7 +64,7 @@ public final class PreferencesController {
      */
     public static synchronized PreferencesController get() {
         if(null == instance) {
-            instance = new PreferencesController(PreferencesFactory.get());
+            instance = new PreferencesController(PreferencesFactory.get(), UpdateController.get());
         }
         return instance;
     }
@@ -97,6 +97,7 @@ public final class PreferencesController {
     static final String COMPARE_TOOL = "compare-tool";
 
     private final Preferences preferences;
+    private final UpdateController updates;
     private Stage stage;
 
     private final TextField downloadFolder = new TextField();
@@ -113,9 +114,19 @@ public final class PreferencesController {
     private final Spinner<Integer> timeout = new Spinner<>(1, 600, 30);
     private final Spinner<Integer> retries = new Spinner<>(0, 20, 1);
     private final CheckBox proxy = new CheckBox(Messages.get("Use the proxy of the system"));
+    private final CheckBox updateCheck = new CheckBox(Messages.get("Check for updates automatically"));
+    private final Button updateNow = new Button(Messages.get("Check for Update Now"));
 
     PreferencesController(final Preferences preferences) {
+        this(preferences, UpdateController.get());
+    }
+
+    /**
+     * @param updates Follows the setting to check for updates
+     */
+    PreferencesController(final Preferences preferences, final UpdateController updates) {
         this.preferences = preferences;
+        this.updates = updates;
     }
 
     /**
@@ -164,7 +175,8 @@ public final class PreferencesController {
             new Tab(Messages.get("Transfers"), this.transfers()),
             new Tab(Messages.get("Applications"), this.applications()),
             new Tab("FTP", this.ftp()),
-            new Tab(Messages.get("Connection"), this.connection()));
+            new Tab(Messages.get("Connection"), this.connection()),
+            new Tab(Messages.get("Update"), this.update()));
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         return tabs;
     }
@@ -488,6 +500,32 @@ public final class PreferencesController {
         proxy.setOnAction(event -> this.save("connection.proxy.enable", proxy.isSelected()));
         grid.add(proxy, 1, 2);
         return grid;
+    }
+
+    private Parent update() {
+        final GridPane grid = this.grid();
+        updateCheck.setSelected(UpdateController.isEnabled(preferences));
+        updateCheck.setOnAction(event -> {
+            this.save("update.check", updateCheck.isSelected());
+            updates.apply();
+        });
+        grid.add(updateCheck, 0, 0);
+        final Label explanation = new Label(Messages.get("This is just a check, nothing is installed automatically."));
+        explanation.setWrapText(true);
+        grid.add(explanation, 0, 1);
+        updateNow.setOnAction(event -> updates.check());
+        final Label status = new Label();
+        status.textProperty().bind(updates.statusProperty());
+        grid.add(new HBox(8, updateNow, status), 0, 2);
+        return grid;
+    }
+
+    CheckBox getUpdateCheck() {
+        return updateCheck;
+    }
+
+    Button getUpdateNow() {
+        return updateNow;
     }
 
     ComboBox<String> getEncoding() {

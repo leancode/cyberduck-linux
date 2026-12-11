@@ -139,6 +139,9 @@ public final class Smoke {
                     preferences(browser);
                     System.out.println("SMOKE OK preferences");
                     return 0;
+                case "update":
+                    System.out.printf("SMOKE OK update %s%n", update(browser));
+                    return 0;
                 case "preferences-check":
                     System.out.printf("SMOKE OK preferences-check timeout=%s%n", preferencesCheck(browser));
                     return 0;
@@ -1507,6 +1510,75 @@ public final class Smoke {
             window.getStage().close();
             return null;
         });
+    }
+
+    /**
+     * The question of the first start, the window that shows a newer build, and the check from the Help menu. The
+     * preferences name a file as the place to read the latest release from, so nothing is asked from the network.
+     *
+     * @return Version that was offered
+     */
+    private static String update(final BrowserController browser) throws Exception {
+        final ch.cyberduck.core.preferences.Preferences preferences = ch.cyberduck.core.preferences.PreferencesFactory.get();
+        check("the user has not decided yet", UpdateController.isUndecided(preferences));
+        check("no check before the user has decided", !UpdateController.isEnabled(preferences));
+        onFx(() -> {
+            Platform.runLater(UpdateController.get()::ask);
+            return null;
+        });
+        await("question about updates", () -> onFx(() -> null != dialog()));
+        check("the question says that nothing is installed", onFx(() -> dialog().getContentText().contains("nothing is installed")));
+        // The first button accepts. The check then runs at once because there was none before.
+        onFx(() -> {
+            final DialogPane pane = dialog();
+            ((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().get(0))).fire();
+            return null;
+        });
+        await("the answer is saved", () -> UpdateController.isEnabled(preferences));
+        final String offered = awaitUpdate();
+        // Remind Me Later is the second button
+        onFx(() -> {
+            final DialogPane pane = dialog();
+            ((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().get(1))).fire();
+            return null;
+        });
+        await("update window closed", () -> onFx(() -> null == dialog()));
+        check("nothing is skipped after Remind Me Later", StringUtils.isBlank(preferences.getProperty(UpdateController.SKIP)));
+        // Asked for by the user
+        menu(browser, "Help", "Check for Update…");
+        check("same version from the menu", offered.equals(awaitUpdate()));
+        // Skip This Version is the third button
+        onFx(() -> {
+            final DialogPane pane = dialog();
+            ((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().get(2))).fire();
+            return null;
+        });
+        await("update window closed", () -> onFx(() -> null == dialog()));
+        check("the skipped build is remembered", StringUtils.isNotBlank(preferences.getProperty(UpdateController.SKIP)));
+        return offered;
+    }
+
+    /**
+     * Wait for the window that shows a newer build and read it
+     *
+     * @return Version in the window
+     */
+    private static String awaitUpdate() throws Exception {
+        await("update window", () -> onFx(() -> null != dialog() && StringUtils.contains(dialog().getHeaderText(), "is now available")));
+        final String header = onFx(() -> dialog().getHeaderText());
+        final List<String> links = onFx(() -> {
+            final List<String> addresses = new java.util.ArrayList<>();
+            for(Node node : dialog().lookupAll(".hyperlink")) {
+                addresses.add(String.valueOf(node.getUserData()));
+            }
+            return addresses;
+        });
+        System.out.printf("Update window: %s %s%n", header, links);
+        check("a link to the download and one to the release notes", links.size() == 2);
+        for(String link : links) {
+            check("links go to the releases of the repository", link.startsWith("https://github.com/leancode/cyberduck-linux/releases/"));
+        }
+        return StringUtils.substringBetween(header, "Version ", " is now available");
     }
 
     /**

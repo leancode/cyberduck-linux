@@ -28,7 +28,7 @@ public final class Messages {
 
     private static final String[] TABLES = {
         "Localizable", "Browser", "Folder", "Transfer", "Credentials", "Connection", "Bookmark", "Download", "Alert",
-        "Prompt", "Cryptomator", "Main", "File", "Edit", "Login", "Status", "Preferences", "Error"
+        "Prompt", "Cryptomator", "Main", "File", "Edit", "Login", "Status", "Preferences", "Error", "Updater"
     };
 
     private Messages() {

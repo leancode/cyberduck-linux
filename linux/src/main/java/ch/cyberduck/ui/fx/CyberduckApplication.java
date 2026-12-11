@@ -93,6 +93,10 @@ public class CyberduckApplication extends Application {
             // Later starts pass their URL to this one
             instance = SingleInstance.listen(SingleInstance.socket(), CyberduckApplication::received);
         }
+        if(!arguments.contains("--smoke") && !arguments.contains("--exit-after")) {
+            // Asks once whether to check for updates. The scripted runs neither ask nor check.
+            UpdateController.get().start();
+        }
         final int exit = arguments.indexOf("--exit-after");
         if(exit >= 0 && exit + 1 < arguments.size()) {
             final double seconds = Double.parseDouble(arguments.get(exit + 1));

@@ -1573,6 +1573,18 @@ the module are 108 (1 skipped without a keyring) and every scenario named below 
 
   The owner saw "Cyberduck 9.8.0-SNAPSHOT" in the About window of the package 9.8.0.47329. `Version.get` now gives the version of the package, `9.8.0.47329`: the project version without `-SNAPSHOT`, then the build number from `application.revision`. The same text is printed by `--version` and filled into a bug report. Checked by `VersionTest`; the install jobs compare the output of `cyberduck --version` with the version of the installed package. Not yet seen on a desktop.
 
+- [x] **7.13 Check for updates** (2026-12-11)
+
+  Asked for by the owner. Upstream checks a feed once a day with Sparkle (macOS) and WinSparkle (Windows) and installs the update itself; the Linux build had no checker registered.
+
+  `LinuxUpdateChecker` (set as `factory.updater.class`, on the daily timer of the upstream `AbstractPeriodicUpdateChecker`) reads the latest release of the repository from GitHub (`update.feed.release`) and compares its build number, the last part of the tag `linux-v9.8.0.47329`, with `application.revision`. It sends the name and version of the application as the user agent and nothing else. It uses the proxy of the system when that is switched on.
+
+  `UpdateController` asks once at the first start, as long as the user has not set `update.check`: "Check for updates automatically? This is just a check, nothing is installed automatically." Nothing is checked before the answer. The answer is the same setting as on the other platforms and can be changed in the new Update tab of the preferences, which also has Check for Update Now and the time of the last check. The Help menu has Check for Update…, which works with the daily check switched off.
+
+  A newer build is shown in a window that does not block: the version, a link with the name of the package for this computer (deb or rpm, amd64 or arm64, found from how the application was installed), a link to the release notes, and the buttons Download, Remind Me Later and Skip This Version. The link and Download open the address of the package in the web browser, which downloads it. When the application was not installed from a package, both go to the page of the release. Only addresses below the releases of the repository are opened, whatever the answer of GitHub says. Nothing is downloaded or installed by the application: that needs root, and a repository for apt and dnf is the way to get that later.
+
+  Checked by `ReleaseTest`, `LinuxUpdateCheckerTest`, `UpdateControllerTest`, `PreferencesControllerTest` and the `update` smoke scenario, which reads the release from a file. The scripted runs neither ask nor check. Not yet seen on a desktop, and the request to GitHub itself is not part of any test.
+
 - [ ] **7.2 First release**
 
   After the Yes items of 6.12 are done and tested again on a desktop: a pre-release tag such as `v9.6.0-linux.1` (upstream version plus the Linux build). It is the first real run of the release workflow (4.6). Until upstream agrees on the name, the packages are described as a community build, "Cyberduck for Linux (unofficial)", because "Cyberduck" is a trademark of iterate GmbH.
