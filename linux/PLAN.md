@@ -1563,6 +1563,12 @@ the module are 108 (1 skipped without a keyring) and every scenario named below 
 
   Also found while waiting for the third occurrence: the bookmark list filled the row last clicked, so a click on Megalog while connected to Google Drive looked like a connection to Megalog, and the owner expected Open in Terminal to apply to it. The filled row is now the bookmark of the open connection (`BrowserController.hostProperty`, set when a mount starts and cleared when the disconnect has finished); a click still selects a row for Edit, Delete and the context menu, but the selection is not drawn. The context menu of the open bookmark says Disconnect instead of Connect. Checked in the `bookmarks` smoke scenario and confirmed on the desktop of the owner on 2026-11-13 (9.6.1.46517).
 
+- [x] **7.11 Upstream syncs of December 2026** (2026-12-06 to 2026-12-11)
+
+  Sync of 2026-12-06 (160 commits, released as 9.7.0.47181): brings in the check of host and login names that are substituted into a `ProxyCommand`, which is the fix for the advisory GHSA-5xrx-v5wc-qwrr reported from this fork and published on 2026-12-11. Upstream removed the Manta and hubiC protocols. No change was needed in the Linux module. Not yet run on a desktop.
+
+  Sync of 2026-12-11 (145 commits): upstream is at 9.8.0-SNAPSHOT, so the packages are 9.8.0 from here on. Upstream now starts to download the files of a folder while it is still listing it (`queue.download.incremental`, on by default), and `TransferProgress.isDetermined` is false as long as the total is growing. The Transfers window shows the bar without a value during that time, as the macOS window does, instead of a value that jumps back each time the total grows (`TransferController.fractionOf`). Not yet seen on a desktop.
+
 - [ ] **7.2 First release**
 
   After the Yes items of 6.12 are done and tested again on a desktop: a pre-release tag such as `v9.6.0-linux.1` (upstream version plus the Linux build). It is the first real run of the release workflow (4.6). Until upstream agrees on the name, the packages are described as a community build, "Cyberduck for Linux (unofficial)", because "Cyberduck" is a trademark of iterate GmbH.

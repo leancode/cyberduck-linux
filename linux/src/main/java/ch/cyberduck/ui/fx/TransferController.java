@@ -178,16 +178,8 @@ public class TransferController extends FxController implements TransferListener
      * Update what is shown for the transfer. May be called from any thread.
      */
     private void update(final Transfer transfer, final TransferProgress status) {
-        final String detail;
-        final double fraction;
-        if(status != null && status.getSize() != null && status.getSize() > 0) {
-            fraction = Math.min(1d, (double) status.getTransferred() / status.getSize());
-            detail = status.getProgress();
-        }
-        else {
-            fraction = transfer.isComplete() ? 1d : -1d;
-            detail = null;
-        }
+        final String detail = status != null && status.getSize() != null && status.getSize() > 0 ? status.getProgress() : null;
+        final double fraction = fractionOf(status, transfer.isComplete());
         Platform.runLater(() -> {
             final State state = this.state(transfer);
             if(detail != null) {
@@ -204,6 +196,22 @@ public class TransferController extends FxController implements TransferListener
             }
             table.refresh();
         });
+    }
+
+    /**
+     * @param complete True if the transfer has nothing left to do
+     * @return Fraction between 0 and 1, or a negative number if it is not known
+     */
+    static double fractionOf(final TransferProgress status, final boolean complete) {
+        if(status != null && status.getSize() != null && status.getSize() > 0) {
+            if(!status.isDetermined()) {
+                // Files are transferred while folders are still listed. The total grows, which would make the bar
+                // jump back.
+                return -1d;
+            }
+            return Math.min(1d, (double) status.getTransferred() / status.getSize());
+        }
+        return complete ? 1d : -1d;
     }
 
     /**
