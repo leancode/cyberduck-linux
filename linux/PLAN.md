@@ -1585,13 +1585,13 @@ the module are 108 (1 skipped without a keyring) and every scenario named below 
 
   Checked by `ReleaseTest`, `LinuxUpdateCheckerTest`, `UpdateControllerTest`, `PreferencesControllerTest` and the `update` smoke scenario, which reads the release from a file. The scripted runs neither ask nor check. Not yet seen on a desktop, and the request to GitHub itself is not part of any test.
 
-  On the desktop of the owner on 2026-12-14 (9.8.0.47331): the question appeared at the first start, the manual check said that there is no newer version, and the checkbox in the preferences was set. The window for a newer build has not been seen yet, as there was none.
+  On the desktop of the owner on 2026-12-14 (9.8.0.47331): the question appeared at the first start, the manual check said that there is no newer version, and the checkbox in the preferences was set. The window for a newer build has not been seen yet, as there was none. With 9.8.0.47332 published, the manual check in 47331 showed the window, and its link downloaded the package with the web browser (same day).
 
 - [x] **7.14 Owner test of 9.8.0.47331: the progress bar flashed during a folder download** (2026-12-14)
 
   The bar showed its first centimetre fading out and flashed until the transfer was complete. Two things came together. The transfer reports its progress every 100 ms, and `TransferController.update` called `TableView.refresh` each time, which makes new cells and so a new progress bar. And upstream prefers transferring over listing, so the total of a folder download is not final until shortly before the end and the bar has no value for nearly all of it (7.11). A new bar without a value starts its animation at the left, ten times per second.
 
-  The cells now follow the state of the transfer (`State.changes`, the status text is bound to it), and the table is no longer refreshed for progress. The bar is the same one for the whole transfer, so its animation runs. Checked in the `download` smoke scenario: the progress bar in the table is the same object after five more notifications. Not yet seen on a desktop.
+  The cells now follow the state of the transfer (`State.changes`, the status text is bound to it), and the table is no longer refreshed for progress. The bar is the same one for the whole transfer, so its animation runs. Checked in the `download` smoke scenario: the progress bar in the table is the same object after five more notifications. Confirmed on the desktop of the owner on 2026-12-14 (9.8.0.47332): the bar moves back and forth during a folder download and is full at the end.
 
 - [ ] **7.2 First release**
 
