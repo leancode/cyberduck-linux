@@ -1571,7 +1571,7 @@ the module are 108 (1 skipped without a keyring) and every scenario named below 
 
 - [x] **7.12 Build number in the About window** (2026-12-11)
 
-  The owner saw "Cyberduck 9.8.0-SNAPSHOT" in the About window of the package 9.8.0.47329. `Version.get` now gives the version of the package, `9.8.0.47329`: the project version without `-SNAPSHOT`, then the build number from `application.revision`. The same text is printed by `--version` and filled into a bug report. Checked by `VersionTest`; the install jobs compare the output of `cyberduck --version` with the version of the installed package. Not yet seen on a desktop.
+  The owner saw "Cyberduck 9.8.0-SNAPSHOT" in the About window of the package 9.8.0.47329. `Version.get` now gives the version of the package, `9.8.0.47329`: the project version without `-SNAPSHOT`, then the build number from `application.revision`. The same text is printed by `--version` and filled into a bug report. Checked by `VersionTest`; the install jobs compare the output of `cyberduck --version` with the version of the installed package. Confirmed on the desktop of the owner on 2026-12-14 (9.8.0.47331).
 
 - [x] **7.13 Check for updates** (2026-12-11)
 
@@ -1584,6 +1584,14 @@ the module are 108 (1 skipped without a keyring) and every scenario named below 
   A newer build is shown in a window that does not block: the version, a link with the name of the package for this computer (deb or rpm, amd64 or arm64, found from how the application was installed), a link to the release notes, and the buttons Download, Remind Me Later and Skip This Version. The link and Download open the address of the package in the web browser, which downloads it. When the application was not installed from a package, both go to the page of the release. Only addresses below the releases of the repository are opened, whatever the answer of GitHub says. Nothing is downloaded or installed by the application: that needs root, and a repository for apt and dnf is the way to get that later.
 
   Checked by `ReleaseTest`, `LinuxUpdateCheckerTest`, `UpdateControllerTest`, `PreferencesControllerTest` and the `update` smoke scenario, which reads the release from a file. The scripted runs neither ask nor check. Not yet seen on a desktop, and the request to GitHub itself is not part of any test.
+
+  On the desktop of the owner on 2026-12-14 (9.8.0.47331): the question appeared at the first start, the manual check said that there is no newer version, and the checkbox in the preferences was set. The window for a newer build has not been seen yet, as there was none.
+
+- [x] **7.14 Owner test of 9.8.0.47331: the progress bar flashed during a folder download** (2026-12-14)
+
+  The bar showed its first centimetre fading out and flashed until the transfer was complete. Two things came together. The transfer reports its progress every 100 ms, and `TransferController.update` called `TableView.refresh` each time, which makes new cells and so a new progress bar. And upstream prefers transferring over listing, so the total of a folder download is not final until shortly before the end and the bar has no value for nearly all of it (7.11). A new bar without a value starts its animation at the left, ten times per second.
+
+  The cells now follow the state of the transfer (`State.changes`, the status text is bound to it), and the table is no longer refreshed for progress. The bar is the same one for the whole transfer, so its animation runs. Checked in the `download` smoke scenario: the progress bar in the table is the same object after five more notifications. Not yet seen on a desktop.
 
 - [ ] **7.2 First release**
 

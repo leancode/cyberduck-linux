@@ -322,6 +322,16 @@ public final class Smoke {
             return fraction > 0d && fraction < 1d;
         }));
         System.out.printf("While running: %s%n", onFx(() -> transfers.status(transfers.getTable().getItems().get(0))));
+        // The same progress bar is kept while the transfer reports its progress. A new one for every notification would
+        // start its animation again each time.
+        final javafx.scene.Node bar = onFx(() -> transfers.getTable().lookup(".progress-bar"));
+        check("progress bar is shown", bar != null);
+        final int reported = transfers.getProgressEvents();
+        await("more progress", () -> transfers.getProgressEvents() >= reported + 5);
+        check("progress bar is kept between notifications", bar == onFx(() -> transfers.getTable().lookup(".progress-bar")));
+        check("status is shown in the table", onFx(() -> transfers.getTable().lookupAll(".table-cell").stream()
+            .anyMatch(cell -> cell instanceof javafx.scene.control.TableCell<?, ?> c
+                && transfers.status(transfers.getTable().getItems().get(0)).equals(c.getText()))));
         await("first download", () -> transfers.getCompleted() >= 1);
         check("downloaded content is the same", -1 == java.nio.file.Files.mismatch(original, copy));
         await("status complete", () -> onFx(() -> "Complete".equals(transfers.status(transfers.getTable().getItems().get(0)))));

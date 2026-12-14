@@ -45,9 +45,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.DoubleProperty;
+import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.SimpleDoubleProperty;
+import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
 import javafx.collections.FXCollections;
@@ -92,6 +95,10 @@ public class TransferController extends FxController implements TransferListener
     static final class State {
         final StringProperty detail = new SimpleStringProperty(StringUtils.EMPTY);
         final DoubleProperty fraction = new SimpleDoubleProperty(0d);
+        /**
+         * Counts the changes, including those of the transfer itself such as running or complete
+         */
+        final IntegerProperty changes = new SimpleIntegerProperty();
     }
 
     private final Map<String, State> states = new ConcurrentHashMap<>();
@@ -194,7 +201,9 @@ public class TransferController extends FxController implements TransferListener
             else if(transfer.isRunning()) {
                 state.fraction.set(ProgressBar.INDETERMINATE_PROGRESS);
             }
-            table.refresh();
+            // The cells follow the state. Refreshing the table would make new cells, with a new progress bar that
+            // starts its animation again for every notification.
+            state.changes.set(state.changes.get() + 1);
         });
     }
 
@@ -334,7 +343,12 @@ public class TransferController extends FxController implements TransferListener
             @Override
             protected void updateItem(final Transfer item, final boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || null == item ? null : status(item));
+                textProperty().unbind();
+                if(empty || null == item) {
+                    setText(null);
+                    return;
+                }
+                textProperty().bind(Bindings.createStringBinding(() -> status(item), state(item).changes));
             }
         });
         final TableColumn<Transfer, Transfer> bar = new TableColumn<>(Messages.get("Progress"));
