@@ -51,6 +51,11 @@ jobs:
         run: |
           dpkg-deb -x linux/target/release/cyberduck_*.deb package
           desktop-file-validate package/opt/cyberduck/lib/cyberduck-Cyberduck.desktop
+      - name: Check the launch options of the package
+        run: |
+          # The smoke tests start the application with linux/run.sh and not with the launcher of the package
+          grep -x -e 'java-options=--add-opens=java.base/sun.security.ssl=ALL-UNNAMED' package/opt/cyberduck/lib/app/Cyberduck.cfg
+          grep -x -e 'java-options=--add-opens=java.base/sun.security.util=ALL-UNNAMED' package/opt/cyberduck/lib/app/Cyberduck.cfg
       - name: Publish Test Report
         if: always() && github.event.pull_request.head.repo.fork == false
         uses: ScalableCapital/action-surefire-report@v2
