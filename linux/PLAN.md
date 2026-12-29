@@ -1599,6 +1599,8 @@ the module are 108 (1 skipped without a keyring) and every scenario named below 
 
   Adapted: upstream added two missing launch options to its command line package, and the Linux package missed them too (`--add-opens` for `sun.security.ssl` and `sun.security.util`). Without them `FTPClient` cannot put the TLS session of the control connection into the session cache, so an FTP server that requires the data connection to resume that session refuses it. They are in `linux/build.xml` and `linux/run.sh` now. The `tls` smoke scenario checks that the application can open the cache when started with `run.sh`, and the workflow checks that the launcher of the package has the options; no transfer with such a server was made.
 
+  Changed in `core`, not in upstream: upstream now fails a download when the content ends before the expected length, and left the local file open then. `DefaultDownloadFeature` closes it. Uploads and copies between servers are left as upstream has them, because closing their output could complete a partial file on the server. The unit test is in `core`, which the workflow of the fork does not run.
+
   New with upstream: the pCloud protocol, which is in the packages without a change here. Its icon is not shown, because the profile has it as TIFF, which JavaFX does not read. The same is true for B2, Box, DRACOON, Files.com, Nextcloud and ownCloud. Upstream packages with JDK 27; the Linux packages stay on JDK 25.
 
   Not yet run on a desktop.
