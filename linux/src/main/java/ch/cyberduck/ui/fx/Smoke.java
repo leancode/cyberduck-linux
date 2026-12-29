@@ -421,6 +421,13 @@ public final class Smoke {
      * Cancelling stops the connection without further messages.
      */
     static void tls(final BrowserController browser, final String port) throws Exception {
+        // Servers for FTP over TLS can require that the data connection resumes the session of the control connection. The
+        // session is put into the cache of the JDK for that, which the launcher of the package has to allow.
+        final javax.net.ssl.SSLSessionContext context = javax.net.ssl.SSLContext.getDefault().getClientSessionContext();
+        final java.lang.reflect.Field sessions = context.getClass().getDeclaredField("sessionHostPortCache");
+        check("TLS session cache is accessible", sessions.trySetAccessible());
+        final Object cache = sessions.get(context);
+        check("TLS session cache can be changed", cache.getClass().getDeclaredMethod("put", Object.class, Object.class).trySetAccessible());
         for(boolean trust : new boolean[]{true, false}) {
             final Host host = HostBuilder.fromUrl(ProtocolFactory.get(), String.format("davs://user:secret@localhost:%s/", port));
             onFx(() -> {

@@ -1593,6 +1593,16 @@ the module are 108 (1 skipped without a keyring) and every scenario named below 
 
   The cells now follow the state of the transfer (`State.changes`, the status text is bound to it), and the table is no longer refreshed for progress. The bar is the same one for the whole transfer, so its animation runs. Checked in the `download` smoke scenario: the progress bar in the table is the same object after five more notifications. Confirmed on the desktop of the owner on 2026-12-14 (9.8.0.47332): the bar moves back and forth during a folder download and is full at the end.
 
+- [x] **7.15 Upstream sync of 2026-12-29** (182 commits, still 9.8.0)
+
+  No conflicts. Upstream now lists folders in threads of their own while files are transferred, taken from the connection limit (`queue.connections.list.ratio`), and prepares folders before it transfers files. Single files are still prepared after the transfers that are waiting, and `Transfer.isListing` is only cleared when the last file is prepared. So the bar of a folder download is still expected to have no value for most of the time, and `TransferController` did not need a change. The updater classes did not change.
+
+  Adapted: upstream added two missing launch options to its command line package, and the Linux package missed them too (`--add-opens` for `sun.security.ssl` and `sun.security.util`). Without them `FTPClient` cannot put the TLS session of the control connection into the session cache, so an FTP server that requires the data connection to resume that session refuses it. They are in `linux/build.xml` now. The `tls` smoke scenario checks that the packaged application can open the cache; no transfer with such a server was made.
+
+  New with upstream: the pCloud protocol, which is in the packages without a change here. Its icon is not shown, because the profile has it as TIFF, which JavaFX does not read. The same is true for B2, Box, DRACOON, Files.com, Nextcloud and ownCloud. Upstream packages with JDK 27; the Linux packages stay on JDK 25.
+
+  Not yet run on a desktop.
+
 - [ ] **7.2 First release**
 
   After the Yes items of 6.12 are done and tested again on a desktop: a pre-release tag such as `v9.6.0-linux.1` (upstream version plus the Linux build). It is the first real run of the release workflow (4.6). Until upstream agrees on the name, the packages are described as a community build, "Cyberduck for Linux (unofficial)", because "Cyberduck" is a trademark of iterate GmbH.
