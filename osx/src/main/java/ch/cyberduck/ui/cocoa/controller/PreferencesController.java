@@ -1453,6 +1453,11 @@ public class PreferencesController extends ToolbarWindowController {
         }
         else {
             final Local folder = LocalFactory.get(sender.selectedItem().representedObject());
+            if(null != preferences.getProperty("queue.download.folder.bookmark")
+                    && folder.equals(LocalFactory.get(preferences.getProperty("queue.download.folder")))) {
+                // Keep bookmark previously saved for folder as creating it again requires access to the folder
+                return;
+            }
             preferences.setProperty("queue.download.folder", folder.getAbbreviatedPath());
             preferences.setProperty("queue.download.folder.bookmark", FilesystemBookmarkResolverFactory.get().create(folder));
         }
@@ -1997,7 +2002,7 @@ public class PreferencesController extends ToolbarWindowController {
             this.addProtocol(protocol);
         }
         this.protocolCombobox.menu().addItem(NSMenuItem.separatorItem());
-        for(Protocol protocol : protocols.find(new DefaultProtocolPredicate(EnumSet.of(Protocol.Type.dropbox, Protocol.Type.box, Protocol.Type.onedrive, Protocol.Type.googledrive, Protocol.Type.nextcloud, Protocol.Type.owncloud, Protocol.Type.dracoon, Protocol.Type.brick)))) {
+        for(Protocol protocol : protocols.find(new DefaultProtocolPredicate(EnumSet.of(Protocol.Type.dropbox, Protocol.Type.box, Protocol.Type.onedrive, Protocol.Type.googledrive, Protocol.Type.nextcloud, Protocol.Type.owncloud, Protocol.Type.dracoon, Protocol.Type.brick, Protocol.Type.pcloud)))) {
             this.addProtocol(protocol);
         }
         this.protocolCombobox.menu().addItem(NSMenuItem.separatorItem());
