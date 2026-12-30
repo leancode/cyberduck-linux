@@ -12,4 +12,7 @@ classpath="linux/target/classpath.txt"
 if [ ! -s "$classpath" ] || [ linux/pom.xml -nt "$classpath" ]; then
     mvn -q --batch-mode --no-transfer-progress -pl linux dependency:build-classpath -Dmdep.outputFile=target/classpath.txt >&2
 fi
-exec "$java" --enable-native-access=ALL-UNNAMED -cp "linux/target/classes:$(cat "$classpath")" ch.cyberduck.ui.fx.MainApplication "$@"
+# The same access as the launcher of the package has, see build.xml
+exec "$java" --enable-native-access=ALL-UNNAMED \
+    --add-opens=java.base/sun.security.ssl=ALL-UNNAMED --add-opens=java.base/sun.security.util=ALL-UNNAMED \
+    -cp "linux/target/classes:$(cat "$classpath")" ch.cyberduck.ui.fx.MainApplication "$@"

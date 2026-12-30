@@ -33,6 +33,7 @@ import ch.cyberduck.core.transfer.DisabledTransferPrompt;
 import ch.cyberduck.core.transfer.DownloadTransfer;
 import ch.cyberduck.core.transfer.Transfer;
 import ch.cyberduck.core.transfer.TransferAction;
+import ch.cyberduck.core.transfer.TransferErrorCallback;
 import ch.cyberduck.core.transfer.TransferItem;
 import ch.cyberduck.core.transfer.TransferOptions;
 import ch.cyberduck.core.transfer.TransferPathFilter;
@@ -49,6 +50,7 @@ import ch.cyberduck.core.vault.DefaultVaultRegistry;
 
 import org.junit.Test;
 
+import java.net.SocketException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -66,6 +68,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class ConcurrentTransferWorkerTest {
 
@@ -516,6 +519,59 @@ public class ConcurrentTransferWorkerTest {
     }
 
     @Test
+    public void testNotifyPreparedOrSkipped() throws Exception {
+        final Path directory = new Path("/d", EnumSet.of(Path.Type.directory));
+        final Path file = new Path(directory, "f1", EnumSet.of(Path.Type.file));
+        final Path nested = new Path(directory, "sub", EnumSet.of(Path.Type.directory));
+        final Path child = new Path(nested, "f2", EnumSet.of(Path.Type.file));
+        final List<String> events = Collections.synchronizedList(new ArrayList<>());
+        final List<Path> prepared = Collections.synchronizedList(new ArrayList<>());
+        final Transfer t = new TreeDownloadTransfer(new Host(new TestProtocol(), "test.cyberduck.ch"), directory, file, nested, child, events) {
+            @Override
+            public AbstractDownloadFilter filter(final Session<?> source, final Session<?> destination, final TransferAction action, final ProgressListener listener) {
+                final AbstractDownloadFilter filter = super.filter(source, destination, action, listener);
+                return new AbstractDownloadFilter(new DisabledDownloadSymlinkResolver(), source, null) {
+                    @Override
+                    public boolean accept(final Path f, final Local local, final TransferStatus parent, final ProgressListener progress) throws BackgroundException {
+                        // Skip file in nested directory
+                        return !f.equals(child) && filter.accept(f, local, parent, progress);
+                    }
+
+                    @Override
+                    public TransferStatus prepare(final Path f, final Local local, final TransferStatus parent, final ProgressListener progress) throws BackgroundException {
+                        // Not notified before status is determined
+                        assertFalse(prepared.contains(f));
+                        return filter.prepare(f, local, parent, progress);
+                    }
+
+                    @Override
+                    public void apply(final Path f, final Local local, final TransferStatus status, final ProgressListener listener) throws BackgroundException {
+                        filter.apply(f, local, status, listener);
+                    }
+
+                    @Override
+                    public void complete(final Path f, final Local local, final TransferStatus status, final ProgressListener listener) throws BackgroundException {
+                        filter.complete(f, local, status, listener);
+                    }
+                };
+            }
+
+            @Override
+            public void prepared(final TransferItem item) {
+                prepared.add(item.remote);
+            }
+        };
+        final ConcurrentTransferWorker worker = this.worker(t);
+        this.run(worker, true);
+        // Notified once for each prepared and skipped file
+        assertEquals(4, prepared.size());
+        assertTrue(prepared.containsAll(Arrays.asList(directory, file, nested, child)));
+        assertFalse(events.contains("transfer " + child.getAbsolute()));
+        assertTrue(events.contains("transfer " + file.getAbsolute()));
+        worker.cleanup(true);
+    }
+
+    @Test
     public void testPrepareAllBeforeTransferWhenDisabled() throws Exception {
         final Path directory = new Path("/d", EnumSet.of(Path.Type.directory));
         final Path file = new Path(directory, "f1", EnumSet.of(Path.Type.file));
@@ -592,6 +648,207 @@ public class ConcurrentTransferWorkerTest {
         else {
             assertEquals(3, order.size());
         }
+        worker.cleanup(true);
+    }
+
+    @Test
+    public void testListers() {
+        // Not enough connections to dedicate thread to list directories
+        assertEquals(0, ConcurrentTransferWorker.listers(1, 0.2));
+        assertEquals(0, ConcurrentTransferWorker.listers(2, 0.2));
+        // At least one thread to list directories
+        assertEquals(1, ConcurrentTransferWorker.listers(3, 0.2));
+        assertEquals(1, ConcurrentTransferWorker.listers(5, 0.2));
+        assertEquals(1, ConcurrentTransferWorker.listers(9, 0.2));
+        // Scale with connection limit
+        assertEquals(2, ConcurrentTransferWorker.listers(10, 0.2));
+        assertEquals(3, ConcurrentTransferWorker.listers(15, 0.2));
+        assertEquals(4, ConcurrentTransferWorker.listers(20, 0.2));
+        // Disabled
+        assertEquals(0, ConcurrentTransferWorker.listers(5, 0));
+        assertEquals(0, ConcurrentTransferWorker.listers(5, -1));
+        // Leave at least two threads to transfer files
+        assertEquals(1, ConcurrentTransferWorker.listers(3, 0.9));
+        assertEquals(8, ConcurrentTransferWorker.listers(10, 0.9));
+    }
+
+    @Test
+    public void testListWhileTransferThreadsBusy() throws Exception {
+        final Host host = new Host(new TestProtocol(), "localhost", new Credentials("u", "p"));
+        final int connections = new AutoTransferConnectionLimiter().getLimit(host);
+        final int listers = ConcurrentTransferWorker.listers(connections, PreferencesFactory.get().getDouble("queue.connections.list.ratio"));
+        assumeTrue(listers > 0);
+        final Transfer transfer = new UploadTransfer(host, new Path("/t", EnumSet.of(Path.Type.directory)), new NullLocal("l"));
+        final ConcurrentTransferWorker worker = this.worker(transfer);
+        final CountDownLatch running = new CountDownLatch(connections - listers);
+        final CountDownLatch release = new CountDownLatch(1);
+        final CountDownLatch listed = new CountDownLatch(1);
+        // Occupy all threads transferring files with additional transfers queued
+        for(int i = 0; i < connections; i++) {
+            worker.submit(new TransferWorker.TransferCallable() {
+                @Override
+                public TransferStatus call() {
+                    running.countDown();
+                    try {
+                        // Block longer than awaiting listing to not free a thread for listing in transfer pool
+                        release.await(5, TimeUnit.MINUTES);
+                    }
+                    catch(InterruptedException e) {
+                        fail();
+                    }
+                    return null;
+                }
+            });
+        }
+        assertTrue(running.await(1, TimeUnit.MINUTES));
+        worker.submit(new TransferWorker.TransferCallable() {
+            @Override
+            public TransferStatus call() {
+                listed.countDown();
+                return null;
+            }
+
+            @Override
+            public TransferWorker.Priority getPriority() {
+                return TransferWorker.Priority.list;
+            }
+        });
+        try {
+            // Listing does not wait for transfers to complete
+            assertTrue(listed.await(10, TimeUnit.SECONDS));
+        }
+        finally {
+            release.countDown();
+        }
+        worker.await();
+        worker.cleanup(true);
+    }
+
+    @Test
+    public void testListThreadsScaleWithLimit() throws Exception {
+        final String property = "queue.connections.limit";
+        final String previous = PreferencesFactory.get().getProperty(property);
+        PreferencesFactory.get().setProperty(property, 10);
+        try {
+            final Host host = new Host(new TestProtocol(), "localhost", new Credentials("u", "p"));
+            final int connections = new AutoTransferConnectionLimiter().getLimit(host);
+            assertEquals(10, connections);
+            final int listers = ConcurrentTransferWorker.listers(connections, PreferencesFactory.get().getDouble("queue.connections.list.ratio"));
+            assumeTrue(listers > 1);
+            final Transfer transfer = new UploadTransfer(host, new Path("/t", EnumSet.of(Path.Type.directory)), new NullLocal("l"));
+            final ConcurrentTransferWorker worker = this.worker(transfer);
+            final CountDownLatch running = new CountDownLatch(connections - listers);
+            final CountDownLatch release = new CountDownLatch(1);
+            // Occupy all threads transferring files
+            for(int i = 0; i < connections - listers; i++) {
+                worker.submit(new TransferWorker.TransferCallable() {
+                    @Override
+                    public TransferStatus call() {
+                        running.countDown();
+                        try {
+                            release.await(5, TimeUnit.MINUTES);
+                        }
+                        catch(InterruptedException e) {
+                            fail();
+                        }
+                        return null;
+                    }
+                });
+            }
+            assertTrue(running.await(1, TimeUnit.MINUTES));
+            // Only passes when all directories are listed concurrently
+            final CyclicBarrier barrier = new CyclicBarrier(listers);
+            final CountDownLatch listed = new CountDownLatch(listers);
+            for(int i = 0; i < listers; i++) {
+                worker.submit(new TransferWorker.TransferCallable() {
+                    @Override
+                    public TransferStatus call() throws BackgroundException {
+                        try {
+                            barrier.await(10, TimeUnit.SECONDS);
+                        }
+                        catch(InterruptedException | BrokenBarrierException | TimeoutException e) {
+                            throw new BackgroundException(e);
+                        }
+                        listed.countDown();
+                        return null;
+                    }
+
+                    @Override
+                    public TransferWorker.Priority getPriority() {
+                        return TransferWorker.Priority.list;
+                    }
+                });
+            }
+            try {
+                assertTrue(listed.await(10, TimeUnit.SECONDS));
+            }
+            finally {
+                release.countDown();
+            }
+            worker.await();
+            worker.cleanup(true);
+        }
+        finally {
+            PreferencesFactory.get().setProperty(property, previous);
+        }
+    }
+
+    @Test
+    public void testPrepareDirectoryBeforeTransfer() throws Exception {
+        final Host host = new Host(new TestProtocol(), "localhost", new Credentials("u", "p"));
+        final int connections = new AutoTransferConnectionLimiter().getLimit(host);
+        final int threads = connections - ConcurrentTransferWorker.listers(connections, PreferencesFactory.get().getDouble("queue.connections.list.ratio"));
+        final Transfer transfer = new UploadTransfer(host, new Path("/t", EnumSet.of(Path.Type.directory)), new NullLocal("l"));
+        final ConcurrentTransferWorker worker = this.worker(transfer);
+        final CountDownLatch running = new CountDownLatch(threads);
+        final List<CountDownLatch> releases = new ArrayList<>();
+        // Occupy all threads transferring files
+        for(int i = 0; i < threads; i++) {
+            final CountDownLatch release = new CountDownLatch(1);
+            releases.add(release);
+            worker.submit(new TransferWorker.TransferCallable() {
+                @Override
+                public TransferStatus call() {
+                    running.countDown();
+                    try {
+                        release.await(5, TimeUnit.MINUTES);
+                    }
+                    catch(InterruptedException e) {
+                        fail();
+                    }
+                    return null;
+                }
+            });
+        }
+        assertTrue(running.await(1, TimeUnit.MINUTES));
+        final List<TransferWorker.Priority> order = Collections.synchronizedList(new ArrayList<>());
+        final CountDownLatch done = new CountDownLatch(3);
+        for(TransferWorker.Priority priority : new TransferWorker.Priority[]{
+                TransferWorker.Priority.prepare, TransferWorker.Priority.transfer, TransferWorker.Priority.directory}) {
+            worker.submit(new TransferWorker.TransferCallable() {
+                @Override
+                public TransferStatus call() {
+                    order.add(priority);
+                    done.countDown();
+                    return null;
+                }
+
+                @Override
+                public TransferWorker.Priority getPriority() {
+                    return priority;
+                }
+            });
+        }
+        try {
+            // Single thread available to run queued tasks in order of priority
+            releases.get(0).countDown();
+            assertTrue(done.await(1, TimeUnit.MINUTES));
+            assertEquals(Arrays.asList(TransferWorker.Priority.directory, TransferWorker.Priority.transfer, TransferWorker.Priority.prepare), order);
+        }
+        finally {
+            releases.forEach(CountDownLatch::countDown);
+        }
+        worker.await();
         worker.cleanup(true);
     }
 
@@ -900,6 +1157,64 @@ public class ConcurrentTransferWorkerTest {
         worker.cleanup(true);
     }
 
+    @Test(timeout = 60000L)
+    public void testNoPromptWhenCanceledInRetryPause() throws Exception {
+        final CountDownLatch paused = new CountDownLatch(1);
+        final List<String> prompts = Collections.synchronizedList(new ArrayList<>());
+        final ConcurrentTransferWorker worker = this.worker(new RetryPauseDownloadTransfer(null), paused, (item, status, failure, pending) -> {
+            prompts.add(item.remote.getName());
+            return false;
+        });
+        final Set<Thread> baseline = transferThreads();
+        final Thread cancel = new Thread(() -> {
+            try {
+                paused.await();
+                worker.cancel();
+            }
+            catch(InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        cancel.start();
+        assertThrows(ConnectionCanceledException.class, () -> worker.run(worker.borrow(ConcurrentTransferWorker.Connection.source)));
+        cancel.join();
+        worker.cleanup(false);
+        assertTrue(baseline.containsAll(awaitTransferThreads(baseline)));
+        assertEquals(Collections.emptyList(), prompts);
+    }
+
+    @Test(timeout = 60000L)
+    public void testNoPromptWhenInterruptedInRetryPause() throws Exception {
+        final CountDownLatch paused = new CountDownLatch(1);
+        final List<String> prompts = Collections.synchronizedList(new ArrayList<>());
+        final ConcurrentTransferWorker worker = this.worker(new RetryPauseDownloadTransfer(paused), paused, (item, status, failure, pending) -> {
+            prompts.add(item.remote.getName());
+            return false;
+        });
+        final Set<Thread> baseline = transferThreads();
+        assertThrows(ConnectionCanceledException.class, () -> worker.run(worker.borrow(ConcurrentTransferWorker.Connection.source)));
+        // Interrupts pause of other file
+        worker.cleanup(false);
+        assertTrue(baseline.containsAll(awaitTransferThreads(baseline)));
+        assertEquals(Collections.singletonList("denied"), prompts);
+    }
+
+    private ConcurrentTransferWorker worker(final Transfer t, final CountDownLatch paused, final TransferErrorCallback error) {
+        final DefaultSessionPool pool = new DefaultSessionPool(new TestLoginConnectionService(), new DisabledX509TrustManager(), new DefaultX509KeyManager(),
+                new DefaultVaultRegistry(new DisabledPasswordCallback()),
+                new DisabledTranscriptListener(), t.getSource());
+        return new ConcurrentTransferWorker(
+                pool, SessionPool.DISCONNECTED, t, new TransferOptions(), new TransferSpeedometer(t), new DisabledTransferPrompt(), error,
+                LoginCallback.noop, new ProgressListener() {
+            @Override
+            public void message(final String message) {
+                if(message.startsWith("Retry again")) {
+                    paused.countDown();
+                }
+            }
+        }, StreamListener.noop, new DisabledNotificationService());
+    }
+
     /**
      * Run transfer with given setting to transfer while listing
      */
@@ -932,6 +1247,73 @@ public class ConcurrentTransferWorkerTest {
         }, new DisabledTransferErrorCallback(),
                 LoginCallback.noop, ProgressListener.noop, StreamListener.noop, new DisabledNotificationService()
         );
+    }
+
+    /**
+     * Download with a file failing with network error to pause before retry and another denied while first is paused
+     */
+    private static class RetryPauseDownloadTransfer extends DownloadTransfer {
+        private final CountDownLatch paused;
+
+        /**
+         * @param paused Await before failing other file or null to complete it
+         */
+        public RetryPauseDownloadTransfer(final CountDownLatch paused) {
+            super(new Host(new TestProtocol(), "test.cyberduck.ch")
+                            .setProperty("connection.retry", "1").setProperty("connection.retry.delay", "300"),
+                    Arrays.asList(new TransferItem(new Path("/refused", EnumSet.of(Path.Type.file)), new NullLocal("/refused")),
+                            new TransferItem(new Path("/denied", EnumSet.of(Path.Type.file)), new NullLocal("/denied"))));
+            this.paused = paused;
+        }
+
+        @Override
+        public TransferAction action(final Session<?> source, final Session<?> destination, final boolean resumeRequested, final boolean reloadRequested,
+                                     final TransferPrompt prompt, final ListProgressListener listener) {
+            return TransferAction.overwrite;
+        }
+
+        @Override
+        public void transfer(final Session<?> source, final Session<?> destination, final Path file, final Local local, final TransferOptions options,
+                             final TransferStatus segment, final ConnectionCallback prompt,
+                             final ProgressListener progress, final StreamListener listener) throws BackgroundException {
+            if("refused".equals(file.getName())) {
+                throw new ConnectionRefusedException(file.getAbsolute(), new SocketException());
+            }
+            if(paused != null) {
+                try {
+                    paused.await();
+                }
+                catch(InterruptedException e) {
+                    throw new ConnectionCanceledException(e);
+                }
+                throw new AccessDeniedException(file.getAbsolute());
+            }
+        }
+
+        @Override
+        public AbstractDownloadFilter filter(final Session<?> source, final Session<?> destination, final TransferAction action, final ProgressListener listener) {
+            return new AbstractDownloadFilter(new DisabledDownloadSymlinkResolver(), source, null) {
+                @Override
+                public boolean accept(final Path file, final Local local, final TransferStatus parent, final ProgressListener progress) {
+                    return true;
+                }
+
+                @Override
+                public TransferStatus prepare(final Path file, final Local local, final TransferStatus parent, final ProgressListener progress) {
+                    return new TransferStatus();
+                }
+
+                @Override
+                public void apply(final Path file, final Local local, final TransferStatus status, final ProgressListener listener) {
+                    //
+                }
+
+                @Override
+                public void complete(final Path file, final Local local, final TransferStatus status, final ProgressListener listener) {
+                    //
+                }
+            };
+        }
     }
 
     /**

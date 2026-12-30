@@ -1,1 +1,1 @@
-FROM localstack/localstack:2026.11.2
+FROM localstack/localstack:2026.12.0

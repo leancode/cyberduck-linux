@@ -19,6 +19,8 @@ import ch.cyberduck.core.AlphanumericRandomStringService;
 import ch.cyberduck.core.DisabledConnectionCallback;
 import ch.cyberduck.core.Local;
 import ch.cyberduck.core.Path;
+import ch.cyberduck.core.exception.AccessDeniedException;
+import ch.cyberduck.core.exception.BackgroundException;
 import ch.cyberduck.core.exception.ConflictException;
 import ch.cyberduck.core.features.Read;
 import ch.cyberduck.core.io.BandwidthThrottle;
@@ -33,9 +35,14 @@ import org.apache.commons.lang3.RandomUtils;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
+import java.io.OutputStream;
+import java.nio.channels.ClosedChannelException;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 
 public class DefaultDownloadFeatureTest {
 
@@ -90,5 +97,22 @@ public class DefaultDownloadFeatureTest {
         this.download(local, status, 0);
         assertEquals(Checksum.NONE, status.getDigest());
         assertEquals(true, Arrays.equals(content, java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(local.getAbsolute()))));
+    }
+
+    @Test
+    public void testCloseOutputWhenStreamEndsEarly() throws Exception {
+        final AtomicReference<OutputStream> opened = new AtomicReference<>();
+        final Local local = new Local(new DefaultTemporaryFileService().create(new AlphanumericRandomStringService().random()).getAbsolute()) {
+            @Override
+            public OutputStream getOutputStream(final boolean append) throws AccessDeniedException {
+                opened.set(super.getOutputStream(append));
+                return opened.get();
+            }
+        };
+        final TransferStatus status = new TransferStatus().setLength(content.length + 1L);
+        assertThrows(BackgroundException.class, () -> this.download(local, status, 0));
+        assertFalse(status.isComplete());
+        assertThrows(ClosedChannelException.class, () -> opened.get().write(1));
+        assertEquals(content.length, local.attributes().getSize());
     }
 }

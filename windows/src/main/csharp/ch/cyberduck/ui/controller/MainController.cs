@@ -34,6 +34,7 @@ using ch.cyberduck.core.threading;
 using ch.cyberduck.core.transfer;
 using ch.cyberduck.core.updater;
 using ch.cyberduck.core.urlhandler;
+using ch.cyberduck.ui.browser;
 using Ch.Cyberduck.Core;
 using Ch.Cyberduck.Core.Sparkle;
 using Ch.Cyberduck.Core.TaskDialog;
@@ -398,10 +399,24 @@ namespace Ch.Cyberduck.Ui.Controller
 
             if (Logger.isDebugEnabled())
             {
-                Logger.debug($"Notify OAuth with {state} ({code})");
+                Logger.debug($"Notify OAuth with {state}");
             }
 
-            OAuth2TokenListenerRegistry.get().notify(state, code);
+            // Pass all query parameters of the redirect such as the API hostname for pCloud
+            var parameters = new java.util.HashMap();
+            if (result.IsAbsoluteUri)
+            {
+                var query = HttpUtility.ParseQueryString(result.Query);
+                foreach (string key in query.AllKeys)
+                {
+                    if (key != null)
+                    {
+                        parameters.put(key, query.Get(key));
+                    }
+                }
+            }
+
+            OAuth2TokenListenerRegistry.get().notify(state, code, parameters);
             return true;
 
             // Local find-method of getting OAuth-parameters
@@ -444,11 +459,11 @@ namespace Ch.Cyberduck.Ui.Controller
                 if (AbstractPath.Type.file == _detector.detect(h.getDefaultPath()))
                 {
                     Path file = new Path(PathNormalizer.normalize(h.getDefaultPath()), EnumSet.of(AbstractPath.Type.file));
+                    Local folder = new DownloadDirectoryFinder().find(h);
                     // wait until transferCollection is loaded
                     transfersSemaphore.Wait();
                     TransferController.Instance.StartTransfer(new DownloadTransfer(h, file,
-                        LocalFactory.get(PreferencesFactory.get().getProperty("queue.download.folder"),
-                            file.getName())));
+                        LocalFactory.get(folder, file.getName())));
                 }
                 else
                 {

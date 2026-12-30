@@ -87,6 +87,11 @@
             <arg value="--java-options"/>
             <arg value="--enable-native-access=ALL-UNNAMED"/>
             <arg value="--java-options"/>
+            <!-- FTPClient puts the TLS session of the control connection into the cache of the JDK for the data connection -->
+            <arg value="--add-opens=java.base/sun.security.ssl=ALL-UNNAMED"/>
+            <arg value="--java-options"/>
+            <arg value="--add-opens=java.base/sun.security.util=ALL-UNNAMED"/>
+            <arg value="--java-options"/>
             <arg value="-Djna.nounpack=true"/>
             <arg value="--java-options"/>
             <arg value="-Djna.noclasspath=true"/>

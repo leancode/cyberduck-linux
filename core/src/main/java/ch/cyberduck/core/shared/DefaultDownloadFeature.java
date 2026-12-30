@@ -72,12 +72,17 @@ public class DefaultDownloadFeature implements Download {
             }
         }
         final InputStream in = read.read(file, status, callback);
-        final OutputStream out = local.getOutputStream(!status.isSegment() && status.isAppend());
-        new StreamCopier(status, status)
-                .withOffset(0L)
-                .withLimit(status.getLength())
-                .withListener(listener)
-                .transfer(new ThrottledInputStream(digest != null ? new DigestInputStream(in, digest) : in, throttle), out);
+        // Only closed by the copier when all content is received
+        try(OutputStream out = local.getOutputStream(!status.isSegment() && status.isAppend())) {
+            new StreamCopier(status, status)
+                    .withOffset(0L)
+                    .withLimit(status.getLength())
+                    .withListener(listener)
+                    .transfer(new ThrottledInputStream(digest != null ? new DigestInputStream(in, digest) : in, throttle), out);
+        }
+        catch(IOException e) {
+            throw new DefaultIOExceptionMappingService().map(e);
+        }
         if(digest != null) {
             // Verified when download is complete comparing with the checksum of the remote file
             status.setDigest(new Checksum(status.getVerify(), digest.digest()));
