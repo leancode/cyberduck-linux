@@ -272,7 +272,9 @@ public final class UpdateController implements LinuxUpdateChecker.Listener {
         final Hyperlink notes = new Hyperlink(Messages.get("Release Notes"));
         notes.setUserData(release.page());
         notes.setOnAction(event -> browser.accept(release.page()));
-        final Label hint = new Label(Messages.get("The web browser downloads the package. Install it to update."));
+        final Label hint = new Label(StringUtils.endsWith(release.file(), ".AppImage") ?
+            Messages.get("The web browser downloads the new file. Make it executable and use it in place of the old one.") :
+            Messages.get("The web browser downloads the package. Install it to update."));
         hint.setWrapText(true);
         final VBox content = new VBox(8, installed, file, notes, hint);
         content.setMinWidth(420);

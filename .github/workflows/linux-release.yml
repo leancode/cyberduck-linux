@@ -85,7 +85,7 @@ jobs:
           java-version: 25
           cache: maven
       - name: Install libraries for JavaFX and the packages
-        run: sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update && sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends xvfb libgtk-3-0t64 libgl1 libxtst6 rpm fakeroot desktop-file-utils
+        run: sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update && sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends xvfb libgtk-3-0t64 libgl1 libxtst6 rpm fakeroot desktop-file-utils fuse3
       - name: Build the packages
         run: >-
           mvn --no-transfer-progress --batch-mode install
@@ -104,6 +104,15 @@ jobs:
           cyberduck --version | grep -x "Cyberduck $(dpkg-query -W -f='${Version}' cyberduck)"
           mkdir -p /tmp/files && touch /tmp/files/a /tmp/files/b
           xvfb-run -a cyberduck --smoke list /tmp/files
+      - name: Pack the AppImage and start it
+        run: |
+          linux/appimage.sh
+          file="$(ls "$PWD"/linux/target/release/cyberduck-*.AppImage)"
+          "$file" --version | grep -x "Cyberduck $(dpkg-query -W -f='${Version}' cyberduck)"
+          # The deb is installed as well. An update of each is offered in its own kind.
+          "$file" --smoke package | grep -x -e "SMOKE OK package -$(uname -m).AppImage"
+          cyberduck --smoke package | grep -x -e "SMOKE OK package _$(dpkg --print-architecture).deb"
+          xvfb-run -a "$file" --smoke list /tmp/files
       - name: Archive DEB
         uses: actions/upload-artifact@v7
         with:
@@ -114,6 +123,11 @@ jobs:
         with:
           archive: false
           path: linux/target/release/*.rpm
+      - name: Archive AppImage
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          path: linux/target/release/*.AppImage
 
   release:
     name: Publish the release
@@ -159,6 +173,7 @@ jobs:
 
           - Debian and Ubuntu 24.04: \`sudo apt install ./cyberduck_*_amd64.deb\` (or \`arm64\`)
           - Fedora and other RPM based systems: \`sudo dnf install ./cyberduck-*.rpm\`
+          - Other systems: \`chmod +x cyberduck-*-x86_64.AppImage\` (or \`aarch64\`) and start the file. It needs GTK 3, which most desktops have.
           - Check the download with \`sha256sum -c SHA256SUMS\`
 
           The changes since the last release are listed below.

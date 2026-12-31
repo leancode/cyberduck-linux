@@ -33,7 +33,7 @@ jobs:
           java-version: 25
           cache: maven
       - name: Install libraries for JavaFX and a virtual display
-        run: sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update && sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends xvfb xdotool libgtk-3-0t64 libgl1 libxtst6 rpm fakeroot desktop-file-utils
+        run: sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update && sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends xvfb xdotool libgtk-3-0t64 libgl1 libxtst6 rpm fakeroot desktop-file-utils fuse3
       - name: Build the modules the Linux GUI depends on
         run: >-
           mvn --no-transfer-progress --batch-mode install
@@ -56,6 +56,16 @@ jobs:
           # The smoke tests start the application with linux/run.sh and not with the launcher of the package
           grep -x -e 'java-options=--add-opens=java.base/sun.security.ssl=ALL-UNNAMED' package/opt/cyberduck/lib/app/Cyberduck.cfg
           grep -x -e 'java-options=--add-opens=java.base/sun.security.util=ALL-UNNAMED' package/opt/cyberduck/lib/app/Cyberduck.cfg
+      - name: Pack the AppImage
+        run: linux/appimage.sh
+      - name: Start the AppImage
+        run: |
+          file="$(ls "$PWD"/linux/target/release/cyberduck-*.AppImage)"
+          version="$(basename "$file" | sed -E 's/^cyberduck-(.*)-x86_64\.AppImage$/\1/')"
+          "$file" --version | grep -x "Cyberduck $version"
+          "$file" --smoke package | grep -x -e 'SMOKE OK package -x86_64.AppImage'
+          mkdir -p /tmp/files && touch /tmp/files/a /tmp/files/b
+          xvfb-run -a "$file" --smoke list /tmp/files
       - name: Publish Test Report
         if: always() && github.event.pull_request.head.repo.fork == false
         uses: ScalableCapital/action-surefire-report@v2
@@ -79,6 +89,11 @@ jobs:
         with:
           archive: false
           path: linux/target/release/*.rpm
+      - name: Archive AppImage
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          path: linux/target/release/*.AppImage
 
   install-deb:
     name: Install the deb in a clean Ubuntu
@@ -125,3 +140,41 @@ jobs:
           xvfb-run -a cyberduck --smoke list /tmp/files
       - name: Remove
         run: dnf remove -y cyberduck && test ! -e /usr/bin/cyberduck && test ! -e /opt/cyberduck
+
+  run-appimage:
+    name: Run the AppImage in a clean ${{ matrix.name }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Older than the system it was built on
+          - name: Ubuntu 22.04
+            image: ubuntu:22.04
+            install: >-
+              printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' > /etc/apt/apt.conf.d/99network &&
+              apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends
+              xvfb xauth libgtk-3-0 libgl1 libxtst6 libasound2
+          - name: Fedora
+            image: fedora:latest
+            install: dnf install -y xorg-x11-server-Xvfb gtk3 mesa-libGL libXtst alsa-lib
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: ${{ matrix.image }}
+    env:
+      # There is no FUSE in a container. The build job starts the file with FUSE.
+      APPIMAGE_EXTRACT_AND_RUN: 1
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*.AppImage'
+          merge-multiple: true
+      - name: Install the libraries that are not in the file
+        run: ${{ matrix.install }}
+      - name: Start the application
+        run: |
+          chmod +x cyberduck-*.AppImage
+          ./cyberduck-*.AppImage --version | grep -x 'Cyberduck [0-9.]*'
+          ./cyberduck-*.AppImage --smoke package | grep -x -e 'SMOKE OK package -x86_64.AppImage'
+          mkdir -p /tmp/files && touch /tmp/files/a /tmp/files/b
+          xvfb-run -a ./cyberduck-*.AppImage --smoke list /tmp/files
