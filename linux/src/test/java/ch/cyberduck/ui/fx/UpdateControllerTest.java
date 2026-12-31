@@ -26,6 +26,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -306,5 +307,57 @@ public class UpdateControllerTest {
             controller.apply();
             return null;
         });
+    }
+
+    /**
+     * Start with a check that failed and was saved by the run before
+     *
+     * @param age Milliseconds since the check failed
+     * @return Milliseconds between the failure and the next check
+     */
+    private long checkedAfterRestart(final long age) throws Exception {
+        FxToolkit.init();
+        final Path file = folder.newFolder().toPath().resolve("cyberduck.properties");
+        final long failed = System.currentTimeMillis() - age;
+        final LinuxApplicationPreferences before = this.preferences(file);
+        before.setProperty("update.check", true);
+        before.setProperty("update.check.timestamp", failed);
+        before.setProperty(LinuxUpdateChecker.FAILED, failed);
+        before.save();
+        final LinuxApplicationPreferences preferences = this.preferences(file);
+        preferences.setProperty("application.revision", "47400");
+        assertEquals(failed, preferences.getLong(LinuxUpdateChecker.FAILED));
+        final CompletableFuture<Long> checked = new CompletableFuture<>();
+        final UpdateController controller = new UpdateController(preferences, url -> {
+            checked.complete(System.currentTimeMillis());
+            return ReleaseTest.page("9.8.0.47400");
+        }, "_amd64.deb", opened::add);
+        assertTrue(controller.statusProperty().get().startsWith("Last check failed: "));
+        onFx(() -> {
+            controller.apply();
+            return null;
+        });
+        try {
+            return checked.get(20, TimeUnit.SECONDS) - failed;
+        }
+        finally {
+            preferences.setProperty("update.check", false);
+            onFx(() -> {
+                controller.apply();
+                return null;
+            });
+        }
+    }
+
+    @Test(timeout = 60000L)
+    public void testRecentFailureWaitsAfterRestart() throws Exception {
+        // Three seconds are left of the hour. Not at once, and not after another hour.
+        assertTrue(this.checkedAfterRestart(TimeUnit.SECONDS.toMillis(3597)) >= TimeUnit.HOURS.toMillis(1));
+    }
+
+    @Test(timeout = 60000L)
+    public void testOverdueFailureIsCheckedAfterRestart() throws Exception {
+        // The day since the last check is not over
+        assertTrue(this.checkedAfterRestart(TimeUnit.HOURS.toMillis(2)) < TimeUnit.HOURS.toMillis(3));
     }
 }
