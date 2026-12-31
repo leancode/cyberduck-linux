@@ -1623,6 +1623,12 @@ the module are 108 (1 skipped without a keyring) and every scenario named below 
 
   The workflow starts the file with FUSE on the build machine, and unpacked in clean containers of Ubuntu 22.04 and Fedora. The release has it for both processors. Not yet run on a desktop, and not tried on Arch or openSUSE.
 
+- [x] **7.18 Bookmark opened again while it is connecting** (2026-12-31)
+
+  Found by the owner in the AppImage: the home folder of an SFTP server was shown, but a double click on a folder did nothing. The bookmark had been opened a second time while the first connection was still being made. The end of the first connection then closed the window's connection a second time, after the new one was already open. The table still showed the folder, but the window had no connection left. It is not specific to the AppImage.
+
+  A connection is now closed only once. Everything that waits for it runs afterwards, and of several bookmarks opened in the meantime only the last is connected. The result of a connection that was closed while connecting is ignored. The smoke mode `reconnect` covers it with a server that accepts the connection and says nothing.
+
 - [ ] **7.2 First release**
 
   After the Yes items of 6.12 are done and tested again on a desktop: a pre-release tag such as `v9.6.0-linux.1` (upstream version plus the Linux build). It is the first real run of the release workflow (4.6). Until upstream agrees on the name, the packages are described as a community build, "Cyberduck for Linux (unofficial)", because "Cyberduck" is a trademark of iterate GmbH.

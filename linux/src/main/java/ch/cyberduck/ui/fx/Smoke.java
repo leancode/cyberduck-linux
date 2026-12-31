@@ -35,10 +35,15 @@ import ch.cyberduck.core.worker.ListWorker;
 
 import org.apache.commons.lang3.StringUtils;
 
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
@@ -206,6 +211,10 @@ public final class Smoke {
                     return 0;
                 case "connect-fail":
                     System.out.printf("SMOKE OK connect-fail %s%n", connectFail(browser));
+                    return 0;
+                case "reconnect":
+                    reconnect(browser, arguments.get(1));
+                    System.out.println("SMOKE OK reconnect");
                     return 0;
                 case "navigate":
                     navigate(browser, arguments.get(1));
@@ -1255,6 +1264,58 @@ public final class Smoke {
             }
         }
         return null;
+    }
+
+    /**
+     * Open other connections while the first is still connecting. Only the last one is opened, and it has to stay open
+     * when the first ends: a folder in it can be listed.
+     *
+     * @param directory Folder with the folder <code>a</code>
+     */
+    static void reconnect(final BrowserController browser, final String directory) throws Exception {
+        final CountDownLatch connecting = new CountDownLatch(1);
+        // Accepts the connection, says nothing and hangs up after a while
+        try(ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            final Thread silent = new Thread(() -> {
+                while(!server.isClosed()) {
+                    try(Socket socket = server.accept()) {
+                        connecting.countDown();
+                        TimeUnit.SECONDS.sleep(2);
+                    }
+                    catch(IOException | InterruptedException e) {
+                        return;
+                    }
+                }
+            }, "smoke-silent-server");
+            silent.setDaemon(true);
+            silent.start();
+            final Host slow = HostBuilder.fromUrl(ProtocolFactory.get(), String.format("sftp://user@127.0.0.1:%d/", server.getLocalPort()));
+            final Host superseded = new Host(new LocalProtocol(), new LocalProtocol().getDefaultHostname());
+            superseded.setDefaultPath(directory + "/a");
+            final Host last = new Host(new LocalProtocol(), new LocalProtocol().getDefaultHostname());
+            last.setDefaultPath(directory);
+            onFx(() -> {
+                browser.mount(slow);
+                return null;
+            });
+            check("first connection started", connecting.await(30, TimeUnit.SECONDS));
+            onFx(() -> {
+                browser.mount(superseded);
+                browser.mount(last);
+                return null;
+            });
+            awaitRendered(browser, directory);
+            // Time for anything left over from the first connection to end
+            TimeUnit.SECONDS.sleep(3);
+            check("still connected", onFx(browser::isMounted));
+            check("last bookmark is open", onFx(() -> last == browser.hostProperty().get()));
+            check("still shows the folder", onFx(() -> null != browser.getRendered() && directory.equals(browser.getRendered().getAbsolute())));
+            onFx(() -> {
+                browser.open(new Path(directory + "/a", EnumSet.of(Path.Type.directory)));
+                return null;
+            });
+            awaitRendered(browser, directory + "/a");
+        }
     }
 
     /**
