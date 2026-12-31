@@ -51,6 +51,8 @@ public class ReleaseTest {
         assertEquals("cyberduck_9.8.0.47400_arm64.deb", Release.parse(page("9.8.0.47400"), SITE, "_arm64.deb").file());
         assertEquals("cyberduck-9.8.0.47400-1.x86_64.rpm", Release.parse(page("9.8.0.47400"), SITE, ".x86_64.rpm").file());
         assertEquals("cyberduck-9.8.0.47400-1.aarch64.rpm", Release.parse(page("9.8.0.47400"), SITE, ".aarch64.rpm").file());
+        assertEquals("cyberduck-9.8.0.47400-x86_64.AppImage", Release.parse(page("9.8.0.47400"), SITE, "-x86_64.AppImage").file());
+        assertEquals("cyberduck-9.8.0.47400-aarch64.AppImage", Release.parse(page("9.8.0.47400"), SITE, "-aarch64.AppImage").file());
     }
 
     @Test

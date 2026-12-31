@@ -1613,6 +1613,16 @@ the module are 108 (1 skipped without a keyring) and every scenario named below 
 
   A failed check counted as the check of the day and nobody was told. Now it is repeated after an hour (`update.check.retry.interval`), also after a restart, and the Update tab of the preferences says "Last check failed" with the time.
 
+- [x] **7.17 AppImage** (2026-12-31)
+
+  Asked for by the owner. `linux/appimage.sh` packs the application folder that jpackage makes in every build into one file, `cyberduck-<version>-x86_64.AppImage` or `-aarch64.AppImage`. It uses `appimagetool` and the runtime of the AppImage project in fixed versions with their checksums. The runtime is linked statically, so `libfuse2` is not needed.
+
+  GTK 3, OpenGL and the sound library come from the system. The file makes no menu entry and does not register the URL schemes; programs such as Gear Lever do that from the desktop entry inside.
+
+  The check for updates offers the AppImage when the application runs from one, also when the deb or rpm is installed as well. `APPIMAGE` and `APPDIR` are inherited by every program started from any AppImage, so `LinuxUpdateChecker` also looks if its own Java runtime is in that folder. The headless smoke mode `package` prints what would be offered.
+
+  The workflow starts the file with FUSE on the build machine, and unpacked in clean containers of Ubuntu 22.04 and Fedora. The release has it for both processors. Not yet run on a desktop, and not tried on Arch or openSUSE.
+
 - [ ] **7.2 First release**
 
   After the Yes items of 6.12 are done and tested again on a desktop: a pre-release tag such as `v9.6.0-linux.1` (upstream version plus the Linux build). It is the first real run of the release workflow (4.6). Until upstream agrees on the name, the packages are described as a community build, "Cyberduck for Linux (unofficial)", because "Cyberduck" is a trademark of iterate GmbH.

@@ -78,6 +78,7 @@ public record Release(String version, long revision, String page, String file, S
         return switch(suffix) {
             case "_amd64.deb", "_arm64.deb" -> String.format("cyberduck_%s%s", version, suffix);
             case ".x86_64.rpm", ".aarch64.rpm" -> String.format("cyberduck-%s-1%s", version, suffix);
+            case "-x86_64.AppImage", "-aarch64.AppImage" -> String.format("cyberduck-%s%s", version, suffix);
             default -> null;
         };
     }

@@ -199,24 +199,42 @@ public class LinuxUpdateChecker extends AbstractPeriodicUpdateChecker {
     }
 
     /**
-     * @return End of the name of the package that was installed on this computer or null when it was not installed
-     * from a package
+     * @return End of the name of the package that was installed on this computer, or of the AppImage that is running, or
+     * null when it was not started from one of them
      */
     static String packageSuffix() {
         return packageSuffix(System.getProperty("os.arch"),
+            isAppImage(System.getenv("APPIMAGE"), System.getenv("APPDIR"), System.getProperty("java.home")),
             Files.exists(Paths.get("/var/lib/dpkg/info/cyberduck.list")),
             Files.isDirectory(Paths.get("/usr/lib/sysimage/rpm")) || Files.isDirectory(Paths.get("/var/lib/rpm")));
     }
 
     /**
+     * The variables are inherited by every program that is started from an AppImage, such as a terminal. So look if the
+     * files of this application are in there.
+     *
+     * @param file   Path of the AppImage or null
+     * @param folder Where its content is mounted or null
+     * @param home   Folder of the Java runtime of this application
+     */
+    static boolean isAppImage(final String file, final String folder, final String home) {
+        return StringUtils.isNotBlank(file) && StringUtils.isNotBlank(folder) && StringUtils.isNotBlank(home)
+            && Paths.get(home).startsWith(Paths.get(folder));
+    }
+
+    /**
      * @param architecture Processor as named by the runtime
+     * @param appimage     Running from an AppImage, whatever else is installed
      * @param deb          Installed with dpkg
      * @param rpm          The computer has a database of rpm packages
      */
-    static String packageSuffix(final String architecture, final boolean deb, final boolean rpm) {
+    static String packageSuffix(final String architecture, final boolean appimage, final boolean deb, final boolean rpm) {
         final boolean arm = "aarch64".equals(architecture) || "arm64".equals(architecture);
         if(!arm && !"amd64".equals(architecture) && !"x86_64".equals(architecture)) {
             return null;
+        }
+        if(appimage) {
+            return arm ? "-aarch64.AppImage" : "-x86_64.AppImage";
         }
         if(deb) {
             return arm ? "_arm64.deb" : "_amd64.deb";

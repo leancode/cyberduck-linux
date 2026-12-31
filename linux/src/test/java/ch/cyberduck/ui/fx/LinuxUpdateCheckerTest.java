@@ -166,17 +166,30 @@ public class LinuxUpdateCheckerTest {
 
     @Test
     public void testPackageSuffix() {
-        assertEquals("_amd64.deb", LinuxUpdateChecker.packageSuffix("amd64", true, false));
-        assertEquals("_arm64.deb", LinuxUpdateChecker.packageSuffix("aarch64", true, false));
-        assertEquals(".x86_64.rpm", LinuxUpdateChecker.packageSuffix("amd64", false, true));
-        assertEquals(".aarch64.rpm", LinuxUpdateChecker.packageSuffix("aarch64", false, true));
+        assertEquals("_amd64.deb", LinuxUpdateChecker.packageSuffix("amd64", false, true, false));
+        assertEquals("_arm64.deb", LinuxUpdateChecker.packageSuffix("aarch64", false, true, false));
+        assertEquals(".x86_64.rpm", LinuxUpdateChecker.packageSuffix("amd64", false, false, true));
+        assertEquals(".aarch64.rpm", LinuxUpdateChecker.packageSuffix("aarch64", false, false, true));
         // A Debian system that also has the rpm tool
-        assertEquals("_amd64.deb", LinuxUpdateChecker.packageSuffix("amd64", true, true));
+        assertEquals("_amd64.deb", LinuxUpdateChecker.packageSuffix("amd64", false, true, true));
+        // An AppImage on a system that also has the package
+        assertEquals("-x86_64.AppImage", LinuxUpdateChecker.packageSuffix("amd64", true, true, false));
+        assertEquals("-aarch64.AppImage", LinuxUpdateChecker.packageSuffix("aarch64", true, false, true));
+        assertNull(LinuxUpdateChecker.packageSuffix("riscv64", true, false, false));
         // Not installed from a package
-        assertNull(LinuxUpdateChecker.packageSuffix("amd64", false, false));
+        assertNull(LinuxUpdateChecker.packageSuffix("amd64", false, false, false));
         // No packages for this processor
-        assertNull(LinuxUpdateChecker.packageSuffix("riscv64", true, false));
-        assertNull(LinuxUpdateChecker.packageSuffix(null, true, false));
+        assertNull(LinuxUpdateChecker.packageSuffix("riscv64", false, true, false));
+        assertNull(LinuxUpdateChecker.packageSuffix(null, false, true, false));
+    }
+
+    @Test
+    public void testAppImage() {
+        assertTrue(LinuxUpdateChecker.isAppImage("/home/u/cyberduck.AppImage", "/tmp/.mount_cyberdAbC", "/tmp/.mount_cyberdAbC/usr/lib/cyberduck/lib/runtime"));
+        assertFalse(LinuxUpdateChecker.isAppImage(null, null, "/opt/cyberduck/lib/runtime"));
+        // Installed from a package and started from another program that is an AppImage
+        assertFalse(LinuxUpdateChecker.isAppImage("/home/u/terminal.AppImage", "/tmp/.mount_termXyZ", "/opt/cyberduck/lib/runtime"));
+        assertFalse(LinuxUpdateChecker.isAppImage("/home/u/terminal.AppImage", "/tmp/.mount_term", "/tmp/.mount_termXyZ/lib/runtime"));
     }
 
     @Test

@@ -78,7 +78,7 @@ public final class Smoke {
      * @return True if the mode runs without a window
      */
     public static boolean isHeadless(final List<String> arguments) {
-        return !arguments.isEmpty() && "core-list".equals(arguments.get(0));
+        return !arguments.isEmpty() && List.of("core-list", "package").contains(arguments.get(0));
     }
 
     /**
@@ -96,6 +96,10 @@ public final class Smoke {
             switch(mode) {
                 case "core-list":
                     System.out.printf("SMOKE OK core-list %d%n", list(arguments.get(1)));
+                    return 0;
+                case "package":
+                    // What the check for updates offers to download
+                    System.out.printf("SMOKE OK package %s%n", LinuxUpdateChecker.packageSuffix());
                     return 0;
                 case "list":
                     System.out.printf("SMOKE OK list %d%n", list(browser, arguments.get(1)));
