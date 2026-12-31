@@ -23,8 +23,11 @@ import ch.cyberduck.core.preferences.PreferencesFactory;
 import org.apache.commons.lang3.StringUtils;
 
 import java.text.MessageFormat;
+import java.util.Timer;
+import java.util.TimerTask;
 import java.util.function.Consumer;
 
+import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
@@ -71,6 +74,10 @@ public final class UpdateController implements LinuxUpdateChecker.Listener {
     private final StringProperty status = new SimpleStringProperty(this, "status", StringUtils.EMPTY);
     private LinuxUpdateChecker checker;
     private boolean scheduled;
+    /**
+     * Checks again after a check that failed
+     */
+    private Timer retry;
     private Alert shown;
 
     /**
@@ -105,7 +112,7 @@ public final class UpdateController implements LinuxUpdateChecker.Listener {
     public void start() {
         if(isUndecided(preferences)) {
             // After the window has been drawn
-            javafx.application.Platform.runLater(this::ask);
+            Platform.runLater(this::ask);
             return;
         }
         this.apply();
@@ -124,9 +131,11 @@ public final class UpdateController implements LinuxUpdateChecker.Listener {
     }
 
     /**
-     * Follow the setting in the preferences: check now if the last check is a day old and then once a day, or stop
+     * Follow the setting in the preferences: check now if the last check is a day old and then once a day, or stop. A
+     * check that failed is repeated after an hour.
      */
     void apply() {
+        this.cancelRetry();
         if(scheduled) {
             // A stopped timer cannot be started again
             checker.unregister();
@@ -136,12 +145,44 @@ public final class UpdateController implements LinuxUpdateChecker.Listener {
         if(!isEnabled(preferences)) {
             return;
         }
-        final long next = preferences.getLong("update.check.timestamp") + preferences.getLong("update.check.interval") * 1000L;
-        if(next < System.currentTimeMillis()) {
+        final long failed = preferences.getLong(LinuxUpdateChecker.FAILED);
+        final long next = failed > 0L ? failed + this.retryInterval() :
+            preferences.getLong("update.check.timestamp") + preferences.getLong("update.check.interval") * 1000L;
+        final long remaining = next - System.currentTimeMillis();
+        if(remaining < 0L) {
             this.checker().check(true);
+        }
+        else if(failed > 0L) {
+            this.retryAfter(Math.min(remaining, this.retryInterval()));
         }
         this.checker().register();
         scheduled = true;
+    }
+
+    private long retryInterval() {
+        return preferences.getLong("update.check.retry.interval") * 1000L;
+    }
+
+    private void retryAfter(final long millis) {
+        this.cancelRetry();
+        retry = new Timer("updater-retry", true);
+        retry.schedule(new TimerTask() {
+            @Override
+            public void run() {
+                Platform.runLater(() -> {
+                    if(isEnabled(preferences)) {
+                        checker().check(true);
+                    }
+                });
+            }
+        }, millis);
+    }
+
+    private void cancelRetry() {
+        if(retry != null) {
+            retry.cancel();
+            retry = null;
+        }
     }
 
     /**
@@ -172,12 +213,17 @@ public final class UpdateController implements LinuxUpdateChecker.Listener {
         if(timestamp <= 0L) {
             return StringUtils.EMPTY;
         }
-        return String.format("%s: %s", Messages.get("Last check"), UserDateFormatterFactory.get().getMediumFormat(timestamp, false));
+        final String label = preferences.getLong(LinuxUpdateChecker.FAILED) > 0L ? Messages.get("Last check failed") : Messages.get("Last check");
+        return String.format("%s: %s", label, UserDateFormatterFactory.get().getMediumFormat(timestamp, false));
     }
 
     @Override
     public void checked(final LinuxUpdateChecker.Result result, final boolean background) {
         status.set(this.lastCheck());
+        this.cancelRetry();
+        if(LinuxUpdateChecker.Status.failed == result.status() && isEnabled(preferences)) {
+            this.retryAfter(this.retryInterval());
+        }
         switch(result.status()) {
             case available:
                 if(background && String.valueOf(result.release().revision()).equals(preferences.getProperty(SKIP))) {

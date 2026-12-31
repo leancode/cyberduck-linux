@@ -51,9 +51,18 @@ public class LinuxUpdateChecker extends AbstractPeriodicUpdateChecker {
     private static final Logger log = LogManager.getLogger(LinuxUpdateChecker.class);
 
     /**
-     * Reads what is published at an address
+     * When the last check failed. Not set when it was answered.
+     */
+    static final String FAILED = "update.check.failed";
+
+    /**
+     * Finds the latest release
      */
     interface Feed {
+        /**
+         * @param url Address that leads to the latest release
+         * @return Address of the page of that release
+         */
         String read(String url) throws IOException;
     }
 
@@ -125,15 +134,7 @@ public class LinuxUpdateChecker extends AbstractPeriodicUpdateChecker {
             return;
         }
         final Thread thread = new Thread(() -> {
-            Result result;
-            try {
-                result = this.lookup();
-            }
-            catch(RuntimeException e) {
-                log.warn("Failure checking for update. {}", e.getMessage());
-                result = new Result(Status.failed, null);
-            }
-            final Result found = result;
+            final Result found = this.lookup();
             final boolean quiet = !asked.getAndSet(false);
             running.set(false);
             controller.invoke(new DefaultMainAction() {
@@ -150,10 +151,29 @@ public class LinuxUpdateChecker extends AbstractPeriodicUpdateChecker {
     }
 
     /**
-     * Read the latest release and compare it with the running build. Blocks.
+     * Read the latest release and compare it with the running build. Remembers when that was and if it failed. Blocks.
      */
     Result lookup() {
-        preferences.setProperty("update.check.timestamp", System.currentTimeMillis());
+        final long now = System.currentTimeMillis();
+        preferences.setProperty("update.check.timestamp", now);
+        Result result;
+        try {
+            result = this.compare();
+        }
+        catch(RuntimeException e) {
+            log.warn("Failure checking for update. {}", e.getMessage());
+            result = new Result(Status.failed, null);
+        }
+        if(Status.failed == result.status()) {
+            preferences.setProperty(FAILED, now);
+        }
+        else {
+            preferences.deleteProperty(FAILED);
+        }
+        return result;
+    }
+
+    private Result compare() {
         final String url = preferences.getProperty(String.format("update.feed.%s", preferences.getProperty("update.feed")));
         if(StringUtils.isBlank(url)) {
             log.warn("No address to check for updates");
@@ -208,7 +228,10 @@ public class LinuxUpdateChecker extends AbstractPeriodicUpdateChecker {
     }
 
     /**
-     * Reads the address with the proxy of the system when that is switched on in the preferences
+     * GitHub answers the address of the latest release with a redirect to its page. Nothing but that answer is read. The
+     * API is not used, because it only allows 60 requests in an hour from one address when not logged in, and that
+     * address can be shared by many customers of an internet provider. Uses the proxy of the system when that is
+     * switched on in the preferences. A file has the address of the page as its content.
      */
     static final class HttpFeed implements Feed {
         private static final int TIMEOUT_MILLIS = 15000;
@@ -233,13 +256,20 @@ public class LinuxUpdateChecker extends AbstractPeriodicUpdateChecker {
             connection.setConnectTimeout(TIMEOUT_MILLIS);
             connection.setReadTimeout(TIMEOUT_MILLIS);
             if(connection instanceof HttpURLConnection http) {
-                http.setRequestProperty("Accept", "application/vnd.github+json");
-                // Only the name and the version of the application. GitHub does not answer without one.
+                http.setRequestMethod("HEAD");
+                http.setInstanceFollowRedirects(false);
+                // Only the name and the version of the application
                 http.setRequestProperty("User-Agent", String.format("Cyberduck/%s", Version.get()));
-                final int status = http.getResponseCode();
-                if(status != HttpURLConnection.HTTP_OK) {
+                try {
+                    final int status = http.getResponseCode();
+                    final String location = http.getHeaderField("Location");
+                    if(status < 300 || status > 399 || StringUtils.isBlank(location)) {
+                        throw new IOException(String.format("Status %d", status));
+                    }
+                    return location;
+                }
+                finally {
                     http.disconnect();
-                    throw new IOException(String.format("Status %d", status));
                 }
             }
             try(InputStream in = connection.getInputStream()) {

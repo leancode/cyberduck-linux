@@ -22,13 +22,20 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import com.sun.net.httpserver.HttpServer;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -57,14 +64,14 @@ public class LinuxUpdateCheckerTest {
         final AtomicReference<String> asked = new AtomicReference<>();
         final LinuxUpdateChecker checker = new LinuxUpdateChecker(new HeadlessController(), preferences, url -> {
             asked.set(url);
-            return ReleaseTest.json("9.8.0.47400");
+            return ReleaseTest.page("9.8.0.47400");
         }, "_amd64.deb");
         final long before = System.currentTimeMillis();
         final LinuxUpdateChecker.Result result = checker.lookup();
         assertEquals(LinuxUpdateChecker.Status.available, result.status());
         assertEquals("9.8.0.47400", result.release().version());
         assertEquals("cyberduck_9.8.0.47400_amd64.deb", result.release().file());
-        assertEquals("https://api.github.com/repos/leancode/cyberduck-linux/releases/latest", asked.get());
+        assertEquals("https://github.com/leancode/cyberduck-linux/releases/latest", asked.get());
         // When the last check was made
         assertTrue(preferences.getLong("update.check.timestamp") >= before);
     }
@@ -72,11 +79,11 @@ public class LinuxUpdateCheckerTest {
     @Test
     public void testCurrent() throws Exception {
         final LinuxUpdateChecker same = new LinuxUpdateChecker(new HeadlessController(), this.preferences("47400"),
-            url -> ReleaseTest.json("9.8.0.47400"), "_amd64.deb");
+            url -> ReleaseTest.page("9.8.0.47400"), "_amd64.deb");
         assertEquals(LinuxUpdateChecker.Status.current, same.lookup().status());
         // A build that is not published yet
         final LinuxUpdateChecker ahead = new LinuxUpdateChecker(new HeadlessController(), this.preferences("47401"),
-            url -> ReleaseTest.json("9.8.0.47400"), "_amd64.deb");
+            url -> ReleaseTest.page("9.8.0.47400"), "_amd64.deb");
         assertEquals(LinuxUpdateChecker.Status.current, ahead.lookup().status());
     }
 
@@ -87,9 +94,28 @@ public class LinuxUpdateCheckerTest {
         }, "_amd64.deb");
         assertEquals(LinuxUpdateChecker.Status.failed, offline.lookup().status());
         assertNull(offline.lookup().release());
-        final LinuxUpdateChecker limited = new LinuxUpdateChecker(new HeadlessController(), this.preferences("47329"),
-            url -> "{\"message\": \"API rate limit exceeded\"}", "_amd64.deb");
-        assertEquals(LinuxUpdateChecker.Status.failed, limited.lookup().status());
+        final LinuxUpdateChecker without = new LinuxUpdateChecker(new HeadlessController(), this.preferences("47329"),
+            url -> "https://github.com/leancode/cyberduck-linux/releases", "_amd64.deb");
+        assertEquals(LinuxUpdateChecker.Status.failed, without.lookup().status());
+    }
+
+    @Test
+    public void testFailureIsRemembered() throws Exception {
+        final Preferences preferences = this.preferences("47329");
+        final AtomicReference<String> answer = new AtomicReference<>();
+        final LinuxUpdateChecker checker = new LinuxUpdateChecker(new HeadlessController(), preferences, url -> {
+            if(null == answer.get()) {
+                throw new IOException("Status 403");
+            }
+            return answer.get();
+        }, "_amd64.deb");
+        assertNull(preferences.getProperty(LinuxUpdateChecker.FAILED));
+        checker.lookup();
+        assertEquals(preferences.getLong("update.check.timestamp"), preferences.getLong(LinuxUpdateChecker.FAILED));
+        // Until a check is answered
+        answer.set(ReleaseTest.page("9.8.0.47329"));
+        assertEquals(LinuxUpdateChecker.Status.current, checker.lookup().status());
+        assertNull(preferences.getProperty(LinuxUpdateChecker.FAILED));
     }
 
     @Test
@@ -98,14 +124,14 @@ public class LinuxUpdateCheckerTest {
         // No builds of that kind are published for Linux
         preferences.setProperty("update.feed", "beta");
         final LinuxUpdateChecker checker = new LinuxUpdateChecker(new HeadlessController(), preferences,
-            url -> ReleaseTest.json("9.8.0.47400"), "_amd64.deb");
+            url -> ReleaseTest.page("9.8.0.47400"), "_amd64.deb");
         assertEquals(LinuxUpdateChecker.Status.failed, checker.lookup().status());
     }
 
     @Test(timeout = 30000L)
     public void testListenerIsTold() throws Exception {
         final LinuxUpdateChecker checker = new LinuxUpdateChecker(new HeadlessController(), this.preferences("47329"),
-            url -> ReleaseTest.json("9.8.0.47400"), null);
+            url -> ReleaseTest.page("9.8.0.47400"), null);
         final AtomicReference<LinuxUpdateChecker.Result> found = new AtomicReference<>();
         final AtomicReference<Boolean> quiet = new AtomicReference<>();
         final CountDownLatch done = new CountDownLatch(1);
@@ -126,7 +152,7 @@ public class LinuxUpdateCheckerTest {
     @Test(timeout = 30000L)
     public void testListenerIsToldInBackground() throws Exception {
         final LinuxUpdateChecker checker = new LinuxUpdateChecker(new HeadlessController(), this.preferences("47400"),
-            url -> ReleaseTest.json("9.8.0.47400"), null);
+            url -> ReleaseTest.page("9.8.0.47400"), null);
         final AtomicReference<Boolean> quiet = new AtomicReference<>();
         final CountDownLatch done = new CountDownLatch(1);
         checker.addListener((result, background) -> {
@@ -155,13 +181,48 @@ public class LinuxUpdateCheckerTest {
 
     @Test
     public void testFeedReadsFile() throws Exception {
-        final java.nio.file.Path file = folder.newFile("latest.json").toPath();
-        java.nio.file.Files.writeString(file, ReleaseTest.json("9.8.0.47400"));
-        assertEquals(ReleaseTest.json("9.8.0.47400"), new LinuxUpdateChecker.HttpFeed().read(file.toUri().toString()));
+        final java.nio.file.Path file = folder.newFile("latest.txt").toPath();
+        java.nio.file.Files.writeString(file, ReleaseTest.page("9.8.0.47400"));
+        assertEquals(ReleaseTest.page("9.8.0.47400"), new LinuxUpdateChecker.HttpFeed().read(file.toUri().toString()));
     }
 
     @Test(expected = IOException.class)
     public void testFeedInvalidAddress() throws Exception {
         new LinuxUpdateChecker.HttpFeed().read("not an address");
+    }
+
+    @Test(timeout = 30000L)
+    public void testFeedReadsRedirect() throws Exception {
+        final HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        final List<String> requests = new CopyOnWriteArrayList<>();
+        server.createContext("/", exchange -> {
+            requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
+            switch(exchange.getRequestURI().getPath()) {
+                case "/latest":
+                    exchange.getResponseHeaders().add("Location", ReleaseTest.page("9.8.0.47400"));
+                    exchange.sendResponseHeaders(302, -1);
+                    break;
+                case "/limited":
+                    exchange.sendResponseHeaders(403, -1);
+                    break;
+                default:
+                    exchange.sendResponseHeaders(200, -1);
+                    break;
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            final String site = String.format("http://%s:%d", server.getAddress().getAddress().getHostAddress(), server.getAddress().getPort());
+            final LinuxUpdateChecker.HttpFeed feed = new LinuxUpdateChecker.HttpFeed();
+            assertEquals(ReleaseTest.page("9.8.0.47400"), feed.read(site + "/latest"));
+            // Only the answer is read and the redirect is not followed
+            assertEquals(List.of("HEAD /latest"), requests);
+            assertEquals("Status 403", assertThrows(IOException.class, () -> feed.read(site + "/limited")).getMessage());
+            assertEquals("Status 200", assertThrows(IOException.class, () -> feed.read(site + "/page")).getMessage());
+        }
+        finally {
+            server.stop(0);
+        }
     }
 }

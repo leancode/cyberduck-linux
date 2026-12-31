@@ -29,22 +29,15 @@ public class ReleaseTest {
 
     /**
      * @param version Version of the packages, for example 9.8.0.47400
-     * @return The parts of the answer of GitHub that are read
+     * @return The address that GitHub redirects to from the address of the latest release
      */
-    static String json(final String version) {
-        final String download = String.format("%s/releases/download/linux-v%s", SITE, version);
-        return String.format("{\"tag_name\": \"linux-v%1$s\", \"draft\": false, \"html_url\": \"%2$s/releases/tag/linux-v%1$s\", \"assets\": ["
-                + "{\"name\": \"SHA256SUMS\", \"size\": 430, \"browser_download_url\": \"%3$s/SHA256SUMS\"},"
-                + "{\"name\": \"cyberduck-%1$s-1.aarch64.rpm\", \"browser_download_url\": \"%3$s/cyberduck-%1$s-1.aarch64.rpm\"},"
-                + "{\"name\": \"cyberduck-%1$s-1.x86_64.rpm\", \"browser_download_url\": \"%3$s/cyberduck-%1$s-1.x86_64.rpm\"},"
-                + "{\"name\": \"cyberduck_%1$s_amd64.deb\", \"browser_download_url\": \"%3$s/cyberduck_%1$s_amd64.deb\"},"
-                + "{\"name\": \"cyberduck_%1$s_arm64.deb\", \"browser_download_url\": \"%3$s/cyberduck_%1$s_arm64.deb\"}]}",
-            version, SITE, download);
+    static String page(final String version) {
+        return String.format("%s/releases/tag/linux-v%s", SITE, version);
     }
 
     @Test
     public void testParseDebian() {
-        final Release release = Release.parse(json("9.8.0.47400"), SITE, "_amd64.deb");
+        final Release release = Release.parse(page("9.8.0.47400"), SITE, "_amd64.deb");
         assertNotNull(release);
         assertEquals("9.8.0.47400", release.version());
         assertEquals(47400L, release.revision());
@@ -55,31 +48,28 @@ public class ReleaseTest {
 
     @Test
     public void testParsePackageOfThisComputer() {
-        assertEquals("cyberduck_9.8.0.47400_arm64.deb", Release.parse(json("9.8.0.47400"), SITE, "_arm64.deb").file());
-        assertEquals("cyberduck-9.8.0.47400-1.x86_64.rpm", Release.parse(json("9.8.0.47400"), SITE, ".x86_64.rpm").file());
-        assertEquals("cyberduck-9.8.0.47400-1.aarch64.rpm", Release.parse(json("9.8.0.47400"), SITE, ".aarch64.rpm").file());
+        assertEquals("cyberduck_9.8.0.47400_arm64.deb", Release.parse(page("9.8.0.47400"), SITE, "_arm64.deb").file());
+        assertEquals("cyberduck-9.8.0.47400-1.x86_64.rpm", Release.parse(page("9.8.0.47400"), SITE, ".x86_64.rpm").file());
+        assertEquals("cyberduck-9.8.0.47400-1.aarch64.rpm", Release.parse(page("9.8.0.47400"), SITE, ".aarch64.rpm").file());
     }
 
     @Test
     public void testParseWithoutPackage() {
         // Not installed from a package. The page of the release lists all of them.
-        final Release release = Release.parse(json("9.8.0.47400"), SITE, null);
+        final Release release = Release.parse(page("9.8.0.47400"), SITE, null);
         assertNotNull(release);
         assertNull(release.file());
         assertEquals(release.page(), release.download());
-        // No package of that kind in the release
-        assertNull(Release.parse(json("9.8.0.47400"), SITE, ".pkg.tar.zst").file());
+        // No package of that kind is published
+        assertNull(Release.parse(page("9.8.0.47400"), SITE, ".pkg.tar.zst").file());
     }
 
     @Test
     public void testParseIgnoresAddressesOutsideOfTheRepository() {
-        final String json = "{\"tag_name\": \"linux-v9.8.0.47400\", \"html_url\": \"https://example.net/releases/tag/linux-v9.8.0.47400\", \"assets\": ["
-            + "{\"name\": \"cyberduck_9.8.0.47400_amd64.deb\", \"browser_download_url\": \"https://example.net/cyberduck_9.8.0.47400_amd64.deb\"}]}";
-        final Release release = Release.parse(json, SITE, "_amd64.deb");
-        assertNotNull(release);
-        assertNull(release.file());
-        assertEquals("https://github.com/leancode/cyberduck-linux/releases/tag/linux-v9.8.0.47400", release.page());
-        assertEquals(release.page(), release.download());
+        assertNull(Release.parse("https://example.net/releases/tag/linux-v9.8.0.47400", SITE, "_amd64.deb"));
+        assertNull(Release.parse("https://github.com/iterate-ch/cyberduck/releases/tag/linux-v9.8.0.47400", SITE, "_amd64.deb"));
+        assertNull(Release.parse("http://github.com/leancode/cyberduck-linux/releases/tag/linux-v9.8.0.47400", SITE, "_amd64.deb"));
+        assertNull(Release.parse("/leancode/cyberduck-linux/releases/tag/linux-v9.8.0.47400", SITE, "_amd64.deb"));
     }
 
     @Test
@@ -87,23 +77,24 @@ public class ReleaseTest {
         assertNull(Release.parse(null, SITE, "_amd64.deb"));
         assertNull(Release.parse("", SITE, "_amd64.deb"));
         assertNull(Release.parse("<html>Not found</html>", SITE, "_amd64.deb"));
-        assertNull(Release.parse("[]", SITE, "_amd64.deb"));
-        assertNull(Release.parse("{\"message\": \"Not Found\"}", SITE, "_amd64.deb"));
+        // The answer when there is no release
+        assertNull(Release.parse(SITE + "/releases", SITE, "_amd64.deb"));
+        assertNull(Release.parse(SITE + "/releases/latest", SITE, "_amd64.deb"));
         // A release of the upstream project or a name with other text in it
-        assertNull(Release.parse("{\"tag_name\": \"release-9-8-0\"}", SITE, "_amd64.deb"));
-        assertNull(Release.parse("{\"tag_name\": \"linux-v9.8.0.47400/../..\"}", SITE, "_amd64.deb"));
-        assertNull(Release.parse("{\"tag_name\": 47400}", SITE, "_amd64.deb"));
-        assertNull(Release.parse("{\"tag_name\": \"linux-v9.8.0.999999999999999999999999\"}", SITE, "_amd64.deb"));
+        assertNull(Release.parse(SITE + "/releases/tag/release-9-8-0", SITE, "_amd64.deb"));
+        assertNull(Release.parse(page("9.8.0.47400/../.."), SITE, "_amd64.deb"));
+        assertNull(Release.parse(page("9.8.0.47400?a=b"), SITE, "_amd64.deb"));
+        assertNull(Release.parse(page("9.8.0.999999999999999999999999"), SITE, "_amd64.deb"));
     }
 
     @Test
     public void testNewer() {
-        final Release release = Release.parse(json("9.8.0.47400"), SITE, "_amd64.deb");
+        final Release release = Release.parse(page("9.8.0.47400"), SITE, "_amd64.deb");
         assertTrue(release.isNewerThan("47329"));
         assertFalse(release.isNewerThan("47400"));
         assertFalse(release.isNewerThan("47401"));
         // The build number counts, not the version of the project
-        assertTrue(Release.parse(json("9.7.9.47400"), SITE, null).isNewerThan("47329"));
+        assertTrue(Release.parse(page("9.7.9.47400"), SITE, null).isNewerThan("47329"));
         // Not started from a package
         assertTrue(release.isNewerThan(null));
         assertTrue(release.isNewerThan(""));
