@@ -204,6 +204,19 @@ public class BrowserController extends FxController {
     };
 
     private SessionPool pool = SessionPool.DISCONNECTED;
+    /**
+     * Connection that is being closed or null
+     */
+    private SessionPool closing;
+    /**
+     * Run after the connection that is being closed is gone
+     */
+    private final List<Runnable> closed = new ArrayList<>();
+    /**
+     * Identifies the last request to open or close a connection. A request to open a connection that has to wait for
+     * the previous connection to close is dropped when another request was made in the meantime.
+     */
+    private Object request;
     private Path workdir;
     /**
      * Directory shown in the table
@@ -1051,13 +1064,25 @@ public class BrowserController extends FxController {
      */
     public void mount(final Host bookmark) {
         log.debug("Mount session for {}", bookmark);
-        this.unmount(() -> {
-            pool = SessionPoolFactory.create(this, bookmark, SessionPoolFactory.Usage.browser);
+        final Object opening = new Object();
+        request = opening;
+        this.disconnect(() -> {
+            if(opening != request) {
+                log.debug("Ignore superseded mount of {}", bookmark);
+                return;
+            }
+            final SessionPool opened = SessionPoolFactory.create(this, bookmark, SessionPoolFactory.Usage.browser);
+            pool = opened;
             hostProperty.set(bookmark);
-            this.background(new WorkerBackgroundAction<>(this, pool, new MountWorker(bookmark, cache, listener) {
+            this.background(new WorkerBackgroundAction<>(this, opened, new MountWorker(bookmark, cache, listener) {
                 @Override
                 public void cleanup(final Path home, final ch.cyberduck.core.exception.BackgroundException failure) {
                     super.cleanup(home, failure);
+                    if(opened != pool || opened == closing) {
+                        // Closed while connecting. The window may already show another connection.
+                        log.debug("Ignore result of closed connection to {}", bookmark);
+                        return;
+                    }
                     if(null == home) {
                         log.warn("Mount of {} failed", bookmark);
                         unmount(() -> {
@@ -1079,18 +1104,29 @@ public class BrowserController extends FxController {
      * @param disconnected Run after the connection has been closed
      */
     public void unmount(final Runnable disconnected) {
+        request = null;
+        this.disconnect(disconnected);
+    }
+
+    private void disconnect(final Runnable disconnected) {
         // A login that still waits for the web browser blocks the connection from closing
         FxLoginCallback.cancel(this);
         if(!this.isMounted()) {
             disconnected.run();
             return;
         }
-        final SessionPool closing = pool;
+        closed.add(disconnected);
+        if(null != closing) {
+            log.debug("Already closing connection {}", closing);
+            return;
+        }
+        closing = pool;
         this.background(new DisconnectBackgroundAction(this, closing) {
             @Override
             public void cleanup() {
                 super.cleanup();
                 closing.shutdown();
+                closing = null;
                 BrowserController.this.pool = SessionPool.DISCONNECTED;
                 hostProperty.set(null);
                 cache.clear();
@@ -1105,7 +1141,9 @@ public class BrowserController extends FxController {
                 summary.set(StringUtils.EMPTY);
                 location.clear();
                 stage.setTitle(preferences.getProperty("application.name"));
-                disconnected.run();
+                final List<Runnable> waiting = new ArrayList<>(closed);
+                closed.clear();
+                waiting.forEach(Runnable::run);
             }
         });
     }

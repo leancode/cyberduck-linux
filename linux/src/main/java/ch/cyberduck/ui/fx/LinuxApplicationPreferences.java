@@ -27,8 +27,10 @@ import ch.cyberduck.core.proxy.EnvironmentVariableProxyFinder;
 import ch.cyberduck.core.transfer.Transfer;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.apache.logging.log4j.core.config.Configurator;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -86,6 +88,20 @@ public class LinuxApplicationPreferences extends DefaultPreferences {
             return home;
         }
         return System.getProperty("user.home");
+    }
+
+    /**
+     * With the debug level the Java runtime writes the stack of the caller for every program that is started, such as
+     * {@code secret-tool}. That reads like a failure when there is none. JavaFX writes every change of the focus.
+     */
+    @Override
+    protected void configureLogging(final String level) {
+        super.configureLogging(level);
+        for(String name : new String[]{"java.lang.ProcessBuilder", "javafx"}) {
+            if(LogManager.getLogger(name).getLevel().isLessSpecificThan(Level.INFO)) {
+                Configurator.setLevel(name, Level.INFO);
+            }
+        }
     }
 
     public Path getFile() {

@@ -15,6 +15,7 @@ package ch.cyberduck.ui.fx;
  * GNU General Public License for more details.
  */
 
+import org.apache.logging.log4j.LogManager;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -119,6 +120,25 @@ public class LinuxApplicationPreferencesTest {
         final ch.cyberduck.core.Credentials configured = new ch.cyberduck.core.sftp.openssh.OpenSSHCredentialsConfigurator().configure(host);
         assertTrue(configured.isPublicKeyAuthentication());
         assertEquals(key.getAbsolutePath(), configured.getIdentity().getAbsolute());
+    }
+
+    @Test
+    public void testDebugLogWithoutStackOfStartedPrograms() {
+        final LinuxApplicationPreferences preferences = new LinuxApplicationPreferences(folder.getRoot().toPath().resolve("cyberduck.properties"));
+        ch.cyberduck.core.preferences.PreferencesFactory.set(preferences);
+        try {
+            preferences.setLogging("DEBUG");
+            assertTrue(LogManager.getLogger("ch.cyberduck.ui.fx").isDebugEnabled());
+            assertFalse(LogManager.getLogger("java.lang.ProcessBuilder").isDebugEnabled());
+            assertTrue(LogManager.getLogger("java.lang.ProcessBuilder").isInfoEnabled());
+            assertFalse(LogManager.getLogger("javafx.scene.focus").isDebugEnabled());
+            // A less detailed level is not raised
+            preferences.setLogging("ERROR");
+            assertFalse(LogManager.getLogger("java.lang.ProcessBuilder").isInfoEnabled());
+        }
+        finally {
+            preferences.resetLogging();
+        }
     }
 
     @Test

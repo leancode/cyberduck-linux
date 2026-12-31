@@ -110,6 +110,8 @@ smoke '^SMOKE OK connect 3$' connect "$work/list"
 
 smoke '^SMOKE OK connect-fail ' connect-fail
 
+smoke '^SMOKE OK reconnect$' reconnect "$work/nav"
+
 smoke '^SMOKE OK bookmarks$' bookmarks "$work/list"
 
 mkdir -p "$work/down-src" "$work/down-dst" && head -c 1048576 /dev/urandom > "$work/down-src/f.bin"
