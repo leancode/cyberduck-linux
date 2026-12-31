@@ -161,8 +161,10 @@ public class LinuxApplicationPreferences extends DefaultPreferences {
         // Problems of this version are reported to the repository of this version. The text is the version of the program.
         this.setDefault("website.bug", "https://github.com/leancode/cyberduck-linux/issues/new?body=Version%20{0}");
         this.setDefault("website.linux", "https://github.com/leancode/cyberduck-linux");
-        // The latest release of this repository. Only addresses below the releases of website.linux are opened.
-        this.setDefault("update.feed.release", "https://api.github.com/repos/leancode/cyberduck-linux/releases/latest");
+        // Leads to the page of the latest release of this repository. Only addresses below the releases of website.linux are opened.
+        this.setDefault("update.feed.release", "https://github.com/leancode/cyberduck-linux/releases/latest");
+        // Seconds after which a check that failed is made again
+        this.setDefault("update.check.retry.interval", String.valueOf(3600));
         // Log in like ssh does without being told: with the keys of the ssh agent (SSH_AUTH_SOCK), with the settings of
         // ~/.ssh/config, and with the default key files. The core looks for one RSA and one DSA key file, so these two
         // places hold the keys that are in use today: the Ed25519 key first, then the RSA key.

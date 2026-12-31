@@ -26,9 +26,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javafx.application.Platform;
 import javafx.scene.Node;
@@ -173,7 +175,7 @@ public class UpdateControllerTest {
         final Path file = folder.getRoot().toPath().resolve("cyberduck.properties");
         final LinuxApplicationPreferences preferences = this.preferences(file);
         final UpdateController controller = this.controller(preferences);
-        final Release release = Release.parse(ReleaseTest.json("9.8.0.47400"), ReleaseTest.SITE, "_amd64.deb");
+        final Release release = Release.parse(ReleaseTest.page("9.8.0.47400"), ReleaseTest.SITE, "_amd64.deb");
         onFx(() -> {
             controller.checked(new LinuxUpdateChecker.Result(LinuxUpdateChecker.Status.available, release), true);
             return null;
@@ -209,7 +211,7 @@ public class UpdateControllerTest {
         final Path file = folder.getRoot().toPath().resolve("cyberduck.properties");
         final LinuxApplicationPreferences preferences = this.preferences(file);
         final UpdateController controller = this.controller(preferences);
-        final Release release = Release.parse(ReleaseTest.json("9.8.0.47400"), ReleaseTest.SITE, "_amd64.deb");
+        final Release release = Release.parse(ReleaseTest.page("9.8.0.47400"), ReleaseTest.SITE, "_amd64.deb");
         final LinuxUpdateChecker.Result available = new LinuxUpdateChecker.Result(LinuxUpdateChecker.Status.available, release);
         onFx(() -> {
             controller.checked(available, true);
@@ -228,7 +230,7 @@ public class UpdateControllerTest {
         FxToolkit.flush();
         assertNull(dialog());
         // A newer one is shown
-        final Release next = Release.parse(ReleaseTest.json("9.8.0.47401"), ReleaseTest.SITE, "_amd64.deb");
+        final Release next = Release.parse(ReleaseTest.page("9.8.0.47401"), ReleaseTest.SITE, "_amd64.deb");
         onFx(() -> {
             controller.checked(new LinuxUpdateChecker.Result(LinuxUpdateChecker.Status.available, next), true);
             return null;
@@ -249,7 +251,7 @@ public class UpdateControllerTest {
         FxToolkit.init();
         final LinuxApplicationPreferences preferences = this.preferences(folder.getRoot().toPath().resolve("cyberduck.properties"));
         final UpdateController controller = this.controller(preferences);
-        final Release release = Release.parse(ReleaseTest.json("9.8.0.47400"), ReleaseTest.SITE, "_amd64.deb");
+        final Release release = Release.parse(ReleaseTest.page("9.8.0.47400"), ReleaseTest.SITE, "_amd64.deb");
         onFx(() -> {
             controller.checked(new LinuxUpdateChecker.Result(LinuxUpdateChecker.Status.current, release), true);
             controller.checked(new LinuxUpdateChecker.Result(LinuxUpdateChecker.Status.failed, null), true);
@@ -266,5 +268,96 @@ public class UpdateControllerTest {
         assertEquals("No newer version available.", onFx(pane::getHeaderText));
         press(pane, 0);
         awaitClosed();
+    }
+
+    @Test(timeout = 60000L)
+    public void testFailedCheckIsRepeated() throws Exception {
+        FxToolkit.init();
+        final LinuxApplicationPreferences preferences = this.preferences(folder.getRoot().toPath().resolve("cyberduck.properties"));
+        preferences.setProperty("update.check", true);
+        preferences.setProperty("application.revision", "47329");
+        // An hour otherwise
+        assertEquals(3600L, preferences.getLong("update.check.retry.interval"));
+        preferences.setProperty("update.check.retry.interval", 1L);
+        final AtomicInteger checks = new AtomicInteger();
+        final UpdateController controller = new UpdateController(preferences, url -> {
+            if(checks.incrementAndGet() == 1) {
+                throw new IOException("Status 403");
+            }
+            return ReleaseTest.page("9.8.0.47400");
+        }, "_amd64.deb", opened::add);
+        final List<String> statuses = new CopyOnWriteArrayList<>();
+        onFx(() -> {
+            controller.statusProperty().addListener((observable, previous, status) -> statuses.add(status));
+            // Never checked before
+            controller.apply();
+            return null;
+        });
+        // The first check fails without a message, the second one finds the build
+        final DialogPane pane = awaitDialog();
+        assertTrue(onFx(pane::getHeaderText).contains("9.8.0.47400"));
+        assertEquals(2, checks.get());
+        assertTrue(statuses.get(0).startsWith("Last check failed: "));
+        assertTrue(onFx(() -> controller.statusProperty().get()).startsWith("Last check: "));
+        press(pane, 1);
+        awaitClosed();
+        // Stops the daily check
+        preferences.setProperty("update.check", false);
+        onFx(() -> {
+            controller.apply();
+            return null;
+        });
+    }
+
+    /**
+     * Start with a check that failed and was saved by the run before
+     *
+     * @param age Milliseconds since the check failed
+     * @return Milliseconds between the failure and the next check
+     */
+    private long checkedAfterRestart(final long age) throws Exception {
+        FxToolkit.init();
+        final Path file = folder.newFolder().toPath().resolve("cyberduck.properties");
+        final long failed = System.currentTimeMillis() - age;
+        final LinuxApplicationPreferences before = this.preferences(file);
+        before.setProperty("update.check", true);
+        before.setProperty("update.check.timestamp", failed);
+        before.setProperty(LinuxUpdateChecker.FAILED, failed);
+        before.save();
+        final LinuxApplicationPreferences preferences = this.preferences(file);
+        preferences.setProperty("application.revision", "47400");
+        assertEquals(failed, preferences.getLong(LinuxUpdateChecker.FAILED));
+        final CompletableFuture<Long> checked = new CompletableFuture<>();
+        final UpdateController controller = new UpdateController(preferences, url -> {
+            checked.complete(System.currentTimeMillis());
+            return ReleaseTest.page("9.8.0.47400");
+        }, "_amd64.deb", opened::add);
+        assertTrue(controller.statusProperty().get().startsWith("Last check failed: "));
+        onFx(() -> {
+            controller.apply();
+            return null;
+        });
+        try {
+            return checked.get(20, TimeUnit.SECONDS) - failed;
+        }
+        finally {
+            preferences.setProperty("update.check", false);
+            onFx(() -> {
+                controller.apply();
+                return null;
+            });
+        }
+    }
+
+    @Test(timeout = 60000L)
+    public void testRecentFailureWaitsAfterRestart() throws Exception {
+        // Three seconds are left of the hour. Not at once, and not after another hour.
+        assertTrue(this.checkedAfterRestart(TimeUnit.SECONDS.toMillis(3597)) >= TimeUnit.HOURS.toMillis(1));
+    }
+
+    @Test(timeout = 60000L)
+    public void testOverdueFailureIsCheckedAfterRestart() throws Exception {
+        // The day since the last check is not over
+        assertTrue(this.checkedAfterRestart(TimeUnit.HOURS.toMillis(2)) < TimeUnit.HOURS.toMillis(3));
     }
 }

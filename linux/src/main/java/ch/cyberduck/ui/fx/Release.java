@@ -20,13 +20,8 @@ import org.apache.commons.lang3.StringUtils;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
-
 /**
- * A published build of this application, as the repository describes its latest release
+ * A published build of this application
  *
  * @param version  Version of the packages, for example 9.8.0.47329
  * @param revision Build number, the last part of the version
@@ -42,60 +37,49 @@ public record Release(String version, long revision, String page, String file, S
     private static final Pattern TAG = Pattern.compile("linux-v(\\d+(?:\\.\\d+)*\\.(\\d+))");
 
     /**
-     * @param json   Description of a release as returned by GitHub
-     * @param site   Address of the repository. Addresses that are not below its releases are never used.
-     * @param suffix End of the name of the package for this computer, for example _amd64.deb, or null when not known
-     * @return Null when the text does not describe a release of this application
+     * The packages are named after the version, so the address of the page is all that has to be known. Every release has
+     * the packages for all computers, because it is only published when all of them were built.
+     *
+     * @param address Address of the page of the release
+     * @param site    Address of the repository. Addresses that are not below its releases are never used.
+     * @param suffix  End of the name of the package for this computer, for example _amd64.deb, or null when not known
+     * @return Null when the address is not the one of a release of this application
      */
-    static Release parse(final String json, final String site, final String suffix) {
-        if(StringUtils.isBlank(json) || StringUtils.isBlank(site)) {
+    static Release parse(final String address, final String site, final String suffix) {
+        if(StringUtils.isBlank(address) || StringUtils.isBlank(site)) {
             return null;
         }
-        try {
-            final JsonElement root = JsonParser.parseString(json);
-            if(!root.isJsonObject()) {
-                return null;
-            }
-            final JsonObject release = root.getAsJsonObject();
-            final Matcher tag = TAG.matcher(string(release, "tag_name"));
-            if(!tag.matches()) {
-                return null;
-            }
-            final String releases = String.format("%s/releases/", site);
-            String page = string(release, "html_url");
-            if(!page.startsWith(releases)) {
-                page = String.format("%stag/%s", releases, tag.group());
-            }
-            String file = null;
-            String download = page;
-            final JsonElement assets = release.get("assets");
-            if(suffix != null && assets != null && assets.isJsonArray()) {
-                for(JsonElement element : assets.getAsJsonArray()) {
-                    if(!element.isJsonObject()) {
-                        continue;
-                    }
-                    final String name = string(element.getAsJsonObject(), "name");
-                    final String address = string(element.getAsJsonObject(), "browser_download_url");
-                    if(name.endsWith(suffix) && address.startsWith(String.format("%sdownload/", releases))) {
-                        file = name;
-                        download = address;
-                        break;
-                    }
-                }
-            }
-            return new Release(tag.group(1), Long.parseLong(tag.group(2)), page, file, download);
-        }
-        catch(JsonParseException | IllegalStateException | NumberFormatException e) {
+        final String page = address.trim();
+        final String pages = String.format("%s/releases/tag/", site);
+        if(!page.startsWith(pages)) {
             return null;
         }
+        final Matcher tag = TAG.matcher(page.substring(pages.length()));
+        if(!tag.matches()) {
+            return null;
+        }
+        final long revision = revision(tag.group(2));
+        if(revision < 0L) {
+            return null;
+        }
+        final String version = tag.group(1);
+        final String file = file(version, suffix);
+        return new Release(version, revision, page, file,
+            null == file ? page : String.format("%s/releases/download/%s/%s", site, tag.group(), file));
     }
 
-    private static String string(final JsonObject object, final String name) {
-        final JsonElement value = object.get(name);
-        if(null == value || !value.isJsonPrimitive()) {
-            return StringUtils.EMPTY;
+    /**
+     * @return Name of the package or null when none of that kind is published
+     */
+    private static String file(final String version, final String suffix) {
+        if(null == suffix) {
+            return null;
         }
-        return value.getAsString();
+        return switch(suffix) {
+            case "_amd64.deb", "_arm64.deb" -> String.format("cyberduck_%s%s", version, suffix);
+            case ".x86_64.rpm", ".aarch64.rpm" -> String.format("cyberduck-%s-1%s", version, suffix);
+            default -> null;
+        };
     }
 
     /**

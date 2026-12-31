@@ -1605,6 +1605,14 @@ the module are 108 (1 skipped without a keyring) and every scenario named below 
 
   Not yet run on a desktop.
 
+- [x] **7.16 The daily update check was refused by GitHub** (2026-12-31)
+
+  With 9.8.0.47520 published, 9.8.0.47332 showed no window on the desktop of the owner. The log has the reason: the automatic checks of 2026-12-30 and 2026-12-31 ran and were answered with "403 rate limit exceeded". The API of GitHub allows 60 requests in an hour from one address when not logged in. The owner is behind an IPv4 address that the provider probably shares between customers. IPv6 is no way around it: neither `github.com` nor `api.github.com` nor the server of the packages has an IPv6 address.
+
+  The check no longer uses the API. `update.feed.release` is `https://github.com/leancode/cyberduck-linux/releases/latest`, which answers with a redirect to the page of the latest release. Only that address is read (`HEAD`, not followed). The version is the tag in it, and the name of the package follows from the version, as `linux-release.yml` publishes all packages or none.
+
+  A failed check counted as the check of the day and nobody was told. Now it is repeated after an hour (`update.check.retry.interval`), also after a restart, and the Update tab of the preferences says "Last check failed" with the time.
+
 - [ ] **7.2 First release**
 
   After the Yes items of 6.12 are done and tested again on a desktop: a pre-release tag such as `v9.6.0-linux.1` (upstream version plus the Linux build). It is the first real run of the release workflow (4.6). Until upstream agrees on the name, the packages are described as a community build, "Cyberduck for Linux (unofficial)", because "Cyberduck" is a trademark of iterate GmbH.
